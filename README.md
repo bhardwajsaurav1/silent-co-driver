@@ -8,8 +8,8 @@ parallel without merge conflicts.
 | Phase | What | Status |
 |---|---|---|
 | 1 | Data Ingestion & Infrastructure (OpenF1 + MikCil test data) | ✅ **Implemented** |
-| 2 | Dual-Pipeline Backend (Whisper ASR + Wav2Vec2 emotion, FastAPI/Flask) | ⏳ Scaffolded — see `src/backend/README.md` |
-| 3 | Logic & Label Mapping (Arousal/Valence → Stressed/Tired/Calm) | ⏳ Scaffolded — see `src/logic/README.md` |
+| 2 | Dual-Pipeline Backend (Whisper ASR + Wav2Vec2 emotion, FastAPI) | ✅ **Implemented** |
+| 3 | Logic & Label Mapping (Arousal/Valence → Stressed/Tired/Calm) | ✅ **Implemented** |
 | 4 | Frontend Visualization (Streamlit/React) | ⏳ Scaffolded — see `src/frontend/README.md` |
 | 5 | Polish & Presentation | ⏳ Not started |
 
@@ -20,8 +20,8 @@ silent-co-driver/
 ├── config/settings.py          # single source of config truth (env-driven)
 ├── src/
 │   ├── ingestion/               # Phase 1 — fully implemented
-│   ├── backend/                 # Phase 2 — stub + interface docs only
-│   ├── logic/                   # Phase 3 — stub + interface docs only
+│   ├── backend/                 # Phase 2 — fully implemented (Kaggle notebook + local modules)
+│   ├── logic/                   # Phase 3 — fully implemented (stress_mapper.py)
 │   └── frontend/                # Phase 4 — stub + interface docs only
 ├── scripts/
 │   ├── ingest_session.py                  # CLI: pull live OpenF1 radio for a session
@@ -120,6 +120,47 @@ Phase 2 should read this file and treat `local_audio_path` as the input
 to both the ASR and emotion pipelines. Don't change existing field
 names without updating this README and `src/ingestion/models.py`
 together.
+
+## Phase 2 & 3 — AI Backend (Hybrid Kaggle Setup)
+
+The AI backend uses a **hybrid architecture**: heavy GPU inference runs
+on Kaggle's free T4 GPU, exposed as a public API via ngrok. The local
+machine runs only the lightweight frontend and data ingestion.
+
+### Quick start (Kaggle)
+
+1. Upload `src/backend/kaggle_backend_server.ipynb` to [Kaggle](https://kaggle.com)
+2. Enable **GPU T4 x2** in Settings → Accelerator
+3. Get a free ngrok token from [ngrok.com](https://dashboard.ngrok.com/get-started/your-authtoken)
+4. Paste it in Cell 2 of the notebook
+5. Click **Run All** — the last cell prints your public API URL
+
+### Smoke test (local)
+
+```bash
+python scripts/test_kaggle_api.py https://xxxx-yyyy.ngrok-free.app
+# Or with a specific audio file:
+python scripts/test_kaggle_api.py https://xxxx-yyyy.ngrok-free.app --audio data/raw/some_clip.wav
+```
+
+### API endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/health` | Health check |
+| POST | `/analyze` | Upload one audio file → `{transcript, stress_label, arousal, valence, ...}` |
+| POST | `/analyze-batch` | Upload multiple audio files → array of results |
+| GET | `/docs` | Interactive Swagger UI |
+
+### Local backend (if you have a GPU)
+
+If your laptop has a GPU, you can also run the backend locally:
+
+```bash
+pip install -r requirements/phase2-backend.txt
+python -m src.backend.app.main
+# or: uvicorn src.backend.app.main:app --host 0.0.0.0 --port 8000
+```
 
 ## Attribution / usage notes
 
