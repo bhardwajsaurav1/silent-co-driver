@@ -1,0 +1,25 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+venv/
+.venv/
+
+# Env / secrets
+.env
+
+# Data (audio + manifests are runtime artifacts, not source)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/manifests/*
+!data/manifests/.gitkeep
+
+# HF datasets cache if ever pointed locally
+.hf_cache/
+
+# OS
+.DS_Store

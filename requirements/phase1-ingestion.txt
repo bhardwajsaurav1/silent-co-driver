@@ -1,0 +1,6 @@
+# Phase 1: Data Ingestion and Infrastructure
+-r base.txt
+datasets==3.0.1        # HF `datasets` lib — used to pull MikCil/f1-team-radio for test validation
+soundfile==0.12.1       # audio backend used by `datasets` Audio feature
+pytest==8.3.3
+pytest-mock==3.14.0

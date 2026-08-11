@@ -1,0 +1,3 @@
+# Phase 3: Logic and Label Mapping (NOT YET IMPLEMENTED)
+# Likely no new deps beyond phase2-backend.txt — mapping is pure Python.
+# -r phase2-backend.txt

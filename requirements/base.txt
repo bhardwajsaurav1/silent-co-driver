@@ -1,0 +1,6 @@
+# Shared across all phases
+python-dotenv==1.0.1
+requests==2.32.3
+tenacity==8.5.0
+pandas==2.2.3
+tqdm==4.66.5

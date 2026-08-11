@@ -1,0 +1,6 @@
+# Phase 4: Frontend Visualization (NOT YET IMPLEMENTED)
+# Pick ONE of the following depending on team decision:
+# -r base.txt
+# streamlit==1.38.0
+# ---- OR (if React) ----
+# (see src/frontend/README.md — separate package.json, not pip)

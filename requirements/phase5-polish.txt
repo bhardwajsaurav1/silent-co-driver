@@ -1,0 +1,2 @@
+# Phase 5: Polish and Presentation (NOT YET IMPLEMENTED)
+# Likely no new deps — error handling / UI cleanup on top of phase2-4 stacks.

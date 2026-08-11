@@ -1,0 +1,10 @@
+# Phase 2: The Dual-Pipeline Backend (NOT YET IMPLEMENTED)
+# Owner: fill in when Phase 2 kicks off. Uncomment as needed.
+# -r base.txt
+# fastapi==0.115.0
+# uvicorn[standard]==0.31.0
+# python-multipart==0.0.9
+# transformers==4.45.0
+# torch==2.4.1
+# torchaudio==2.4.1
+# accelerate==0.34.2
