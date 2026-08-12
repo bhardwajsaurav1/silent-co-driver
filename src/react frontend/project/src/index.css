@@ -1,0 +1,56 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  body {
+    @apply bg-carbon-950 text-carbon-100 font-sans antialiased;
+    background-image:
+      linear-gradient(to bottom, rgba(225, 6, 0, 0.04), transparent 280px),
+      radial-gradient(ellipse 70% 40% at 50% -5%, rgba(225, 6, 0, 0.08), transparent),
+      linear-gradient(rgba(38, 38, 43, 0.4) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(38, 38, 43, 0.4) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px;
+    background-position: 0 0, 0 0, 0 0, 0 0;
+    background-attachment: fixed;
+  }
+  ::selection {
+    @apply bg-racing-500/30 text-white;
+  }
+}
+
+@layer utilities {
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(154, 154, 163, 0.3) transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background-color: rgba(154, 154, 163, 0.3);
+    border-radius: 3px;
+  }
+  .text-balance {
+    text-wrap: balance;
+  }
+}
+
+/* Recharts tooltip override */
+.recharts-default-tooltip {
+  background-color: #1a1a1f !important;
+  border: 1px solid #34343a !important;
+  border-radius: 6px !important;
+}
+.recharts-tooltip-cursor {
+  stroke: #4a4a52 !important;
+  stroke-dasharray: 3 3 !important;
+}

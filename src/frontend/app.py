@@ -1,12 +1,6 @@
 """
-🏎️ Silent Co-Driver — Phase 4 Streamlit Dashboard
-
-A premium F1 team-radio analysis dashboard that connects to the
-Kaggle GPU backend (via ngrok) to transcribe driver radio and
-detect stress levels in real-time.
-
-Run with:
-    streamlit run src/frontend/app.py
+🏎️ Silent Co-Driver — Streamlit Dashboard
+Faithfully mirrors the React frontend design system.
 """
 from __future__ import annotations
 
@@ -16,10 +10,8 @@ import os
 import random
 import sys
 import tempfile
-import time
 from pathlib import Path
 
-# Fix Windows charmap encoding issue with gradio_client Unicode output
 os.environ["PYTHONIOENCODING"] = "utf-8"
 if sys.stdout.encoding != "utf-8":
     try:
@@ -29,748 +21,789 @@ if sys.stdout.encoding != "utf-8":
         pass
 
 import numpy as np
+import pandas as pd
 import requests
 import soundfile as sf
 import streamlit as st
 from dotenv import load_dotenv
-from pathlib import Path
 import plotly.graph_objects as go
 
-# Load environment variables from .env file
+# ─── Env ────────────────────────────────────────────────────────
 env_path = Path(__file__).parent.parent.parent / '.env'
 load_dotenv(dotenv_path=env_path, override=True)
 
 # ─── Page Config ────────────────────────────────────────────────
 st.set_page_config(
-    page_title="Silent Co-Driver | F1 Stress Analysis",
+    page_title="Silent Co-Driver | F1 Radio Mood Analysis",
     page_icon="🏎️",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
-# ─── Custom CSS ─────────────────────────────────────────────────
+# ─── CSS — mirrors React design tokens exactly ──────────────────
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
 
 :root {
-    --bg-primary: #0a0a0f;
-    --bg-secondary: #12121a;
-    --bg-card: #1a1a2e;
-    --border-color: #2a2a3e;
-    --text-primary: #e8e8f0;
-    --text-secondary: #8888a8;
-    --accent-red: #ff3a3a;
-    --accent-blue: #3a8bff;
-    --accent-green: #00d47e;
-    --accent-yellow: #ffba08;
-    --accent-purple: #8b5cf6;
-    --gradient-stressed: linear-gradient(135deg, #ff3a3a 0%, #ff6b35 100%);
-    --gradient-tired: linear-gradient(135deg, #ffba08 0%, #ff8c00 100%);
-    --gradient-calm: linear-gradient(135deg, #00d47e 0%, #3a8bff 100%);
+  --racing-500: #e10600;
+  --racing-400: #ff5b5b;
+  --carbon-950: #0a0a0d;
+  --carbon-900: #121216;
+  --carbon-800: #1a1a1f;
+  --carbon-700: #26262b;
+  --carbon-600: #34343a;
+  --carbon-500: #4a4a52;
+  --carbon-400: #6b6b75;
+  --carbon-300: #9a9aa3;
+  --carbon-200: #c9c9cf;
+  --carbon-100: #e7e7ea;
+  --amber-400:  #fbbf24;
+  --amber-500:  #f59e0b;
+  --emerald-400: #34d399;
+  --emerald-500: #10b981;
+  --blue-400: #60a5fa;
 }
 
-/* Global */
-.stApp {
-    background: var(--bg-primary) !important;
-    font-family: 'Inter', sans-serif !important;
+html, body, .stApp {
+  background-color: var(--carbon-950) !important;
+  background-image:
+    linear-gradient(to bottom, rgba(225, 6, 0, 0.04), transparent 280px),
+    radial-gradient(ellipse 70% 40% at 50% -5%, rgba(225, 6, 0, 0.08), transparent),
+    linear-gradient(rgba(38, 38, 43, 0.4) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(38, 38, 43, 0.4) 1px, transparent 1px) !important;
+  background-size: 100% 100%, 100% 100%, 48px 48px, 48px 48px !important;
+  background-attachment: fixed !important;
+  font-family: 'Inter', system-ui, sans-serif !important;
+  color: var(--carbon-100) !important;
 }
 
-/* Hide default Streamlit elements */
-#MainMenu, footer, header { visibility: hidden; }
+#MainMenu, footer, header { visibility: hidden !important; }
+.stDeployButton { display: none !important; }
 
-/* Sidebar */
-section[data-testid="stSidebar"] {
-    background: var(--bg-secondary) !important;
-    border-right: 1px solid var(--border-color) !important;
+.main .block-container {
+  max-width: 1024px !important;
+  padding: 0 24px 24px 24px !important;
 }
 
-section[data-testid="stSidebar"] .stMarkdown p,
-section[data-testid="stSidebar"] .stMarkdown li,
-section[data-testid="stSidebar"] label {
-    color: var(--text-secondary) !important;
-    font-family: 'Inter', sans-serif !important;
+/* Sticky header */
+.scd-header {
+  position: sticky; top: 0; z-index: 30;
+  border-bottom: 1px solid var(--carbon-700);
+  background: rgba(10, 10, 13, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 0 24px;
+  margin: 0 -24px 20px -24px;
+}
+.scd-header-inner {
+  max-width: 1024px; margin: 0 auto;
+  height: 64px; display: flex;
+  align-items: center; justify-content: space-between; gap: 16px;
+}
+.scd-logo-row { display: flex; align-items: center; gap: 12px; }
+.scd-logo-icon {
+  width: 36px; height: 36px; background: var(--racing-500);
+  border-radius: 8px; display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 0 0 1px rgba(225,6,0,0.4), 0 0 24px -4px rgba(225,6,0,0.25);
+  font-size: 1rem; color: white; font-weight: 700; font-family: 'JetBrains Mono',monospace;
+}
+.scd-title {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 1.1rem; font-weight: 700; letter-spacing: 0.18em;
+  color: white; margin: 0; line-height: 1.2;
+}
+.scd-subtitle {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px; letter-spacing: 0.22em;
+  color: var(--carbon-300); margin: 0; text-transform: uppercase;
+}
+.scd-status-pill {
+  display: flex; align-items: center; gap: 10px;
+  border: 1px solid var(--carbon-700); background: rgba(18,18,22,0.8);
+  border-radius: 100px; padding: 6px 14px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px; letter-spacing: 0.16em; color: var(--carbon-200);
+}
+.scd-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.scd-dot-red    { background: var(--racing-500); }
+.scd-dot-green  { background: var(--emerald-500); }
+.scd-dot-amber  { background: var(--amber-500); animation: pulse-soft 2s ease-in-out infinite; }
+@keyframes pulse-soft { 0%,100%{opacity:1} 50%{opacity:0.5} }
+
+/* Section Card */
+.scd-card {
+  position: relative; overflow: hidden;
+  border-radius: 8px; border: 1px solid var(--carbon-700);
+  background: rgba(18, 18, 22, 0.5);
+  box-shadow: inset 0 1px 0 0 rgba(255,255,255,0.03);
+  margin-bottom: 16px;
+}
+.scd-card::before {
+  content: ''; position: absolute; left: 0; top: 0;
+  height: 100%; width: 3px; background: rgba(225, 6, 0, 0.7);
+}
+.scd-card-header {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; border-bottom: 1px solid rgba(38,38,43,0.6);
+  padding: 10px 20px;
+}
+.scd-card-title-row { display: flex; align-items: center; gap: 10px; }
+.scd-card-icon { color: var(--racing-500); font-size: 14px; }
+.scd-card-title {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px; font-weight: 600; letter-spacing: 0.2em;
+  color: var(--carbon-200); margin: 0; text-transform: uppercase;
+}
+.scd-card-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px; letter-spacing: 0.16em; color: var(--carbon-500);
+}
+.scd-card-body { padding: 20px; }
+
+/* Driver */
+.scd-driver-row { display: flex; align-items: center; gap: 20px; }
+.scd-driver-num {
+  font-family: 'JetBrains Mono', monospace; font-size: 2.5rem; font-weight: 700;
+  color: var(--racing-500); min-width: 56px; text-align: center; line-height: 1;
+}
+.scd-driver-name {
+  font-family: 'Inter', sans-serif; font-size: 1.6rem; font-weight: 700;
+  color: white; margin: 0; line-height: 1.2; text-transform: uppercase; letter-spacing: 1px;
+}
+.scd-driver-team { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--carbon-400); margin-top: 4px; }
+.scd-driver-code {
+  display: inline-block; background: var(--carbon-800); color: var(--racing-400);
+  border-radius: 4px; padding: 2px 6px; font-size: 10px; font-weight: 600;
+  margin-right: 6px; letter-spacing: 1px;
 }
 
-/* Header */
-.hero-title {
-    font-family: 'Inter', sans-serif;
-    font-weight: 900;
-    font-size: 2.6rem;
-    background: linear-gradient(135deg, #ff3a3a 0%, #ffba08 30%, #00d47e 60%, #3a8bff 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-    margin-bottom: 0;
-    letter-spacing: -1px;
-    line-height: 1.1;
+/* Demo banner */
+.scd-demo-banner {
+  display: flex; align-items: center; gap: 8px;
+  border: 1px solid rgba(245,158,11,0.3); background: rgba(245,158,11,0.05);
+  border-radius: 6px; padding: 8px 16px; margin-bottom: 16px;
+}
+.scd-demo-badge {
+  font-family: 'JetBrains Mono', monospace; font-size: 10px;
+  letter-spacing: 0.18em; color: var(--amber-400); font-weight: 700;
+}
+.scd-demo-text { font-size: 12px; color: var(--carbon-300); }
+
+/* Transcript */
+.scd-transcript-meta {
+  display: flex; align-items: center; gap: 8px;
+  font-family: 'JetBrains Mono', monospace; font-size: 10px;
+  letter-spacing: 0.16em; color: var(--carbon-400); margin-bottom: 12px;
+}
+.scd-transcript-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--racing-500); display: inline-block; }
+.scd-transcript-code { background: var(--carbon-800); color: var(--racing-400); border-radius: 4px; padding: 2px 6px; font-size: 10px; }
+.scd-transcript-box { position: relative; border-radius: 6px; border: 1px solid var(--carbon-700); background: rgba(26,26,31,0.4); padding: 16px; }
+.scd-transcript-quote { position: absolute; right: 12px; top: 12px; font-size: 2.5rem; line-height: 1; color: rgba(38,38,43,0.7); font-family: serif; user-select: none; }
+.scd-transcript-text { font-size: 1.1rem; line-height: 1.6; color: var(--carbon-100); padding-right: 32px; margin: 0; }
+.scd-confidence-note { margin-top: 10px; font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em; color: var(--carbon-500); line-height: 1.6; }
+
+/* Mood */
+.scd-mood-box { display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 6px; padding: 24px 16px; border: 1px solid; transition: all 0.5s; }
+.scd-mood-stressed { border-color: rgba(225,6,0,0.6); background: rgba(225,6,0,0.05); box-shadow: 0 0 24px -6px rgba(225,6,0,0.5); }
+.scd-mood-tired { border-color: rgba(245,158,11,0.5); background: rgba(245,158,11,0.05); box-shadow: 0 0 24px -6px rgba(245,158,11,0.4); }
+.scd-mood-calm { border-color: rgba(16,185,129,0.5); background: rgba(16,185,129,0.05); box-shadow: 0 0 24px -6px rgba(16,185,129,0.4); }
+.scd-mood-unknown { border-color: var(--carbon-700); background: transparent; }
+.scd-mood-label { font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.2em; color: var(--carbon-400); margin-bottom: 6px; display: flex; align-items: center; gap: 8px; }
+.scd-mood-label-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+.scd-mood-value { font-family: 'JetBrains Mono', monospace; font-size: 2.5rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
+.scd-mood-val-stressed { color: var(--racing-400); }
+.scd-mood-val-tired    { color: var(--amber-400); }
+.scd-mood-val-calm     { color: var(--emerald-400); }
+.scd-mood-val-unknown  { color: var(--carbon-400); }
+
+/* Metric bars */
+.scd-metric-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.scd-metric-label { font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.16em; color: var(--carbon-400); width: 80px; flex-shrink: 0; }
+.scd-metric-track { flex: 1; height: 6px; border-radius: 3px; background: var(--carbon-700); overflow: hidden; }
+.scd-metric-fill { height: 100%; border-radius: 3px; transition: width 0.7s ease-out; }
+.scd-metric-val { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--carbon-100); width: 48px; text-align: right; flex-shrink: 0; }
+
+/* File uploader */
+div[data-testid="stFileUploader"] > section {
+  background: rgba(26,26,31,0.4) !important;
+  border: 1px dashed var(--carbon-600) !important;
+  border-radius: 6px !important; padding: 16px !important; transition: border-color 0.2s;
+}
+div[data-testid="stFileUploader"] > section:hover { border-color: var(--racing-500) !important; }
+div[data-testid="stFileUploader"] small,
+div[data-testid="stFileUploader"] span,
+div[data-testid="stFileUploader"] p {
+  font-family: 'JetBrains Mono', monospace !important;
+  font-size: 11px !important; color: var(--carbon-400) !important;
 }
 
-.hero-subtitle {
-    font-family: 'Inter', sans-serif;
-    color: var(--text-secondary);
-    font-size: 1rem;
-    font-weight: 400;
-    margin-top: 4px;
-    letter-spacing: 2px;
-    text-transform: uppercase;
+/* Buttons */
+.stButton > button {
+  font-family: 'JetBrains Mono', monospace !important;
+  font-size: 11px !important; letter-spacing: 0.16em !important;
+  border-radius: 6px !important; transition: all 0.15s !important;
+}
+.stButton > button[kind="primary"] {
+  background: var(--racing-500) !important; border-color: var(--racing-500) !important; color: white !important;
+}
+.stButton > button[kind="primary"]:hover { background: #c00500 !important; border-color: #c00500 !important; }
+.stButton > button[kind="secondary"] { background: var(--carbon-800) !important; border: 1px solid var(--carbon-600) !important; color: var(--carbon-200) !important; }
+.stButton > button[kind="secondary"]:hover { border-color: var(--carbon-500) !important; }
+
+audio { width: 100% !important; border-radius: 6px !important; }
+
+.stTextInput > div > div > input {
+  background: var(--carbon-950) !important; border: 1px solid var(--carbon-700) !important;
+  color: var(--carbon-200) !important; font-family: 'JetBrains Mono', monospace !important;
+  font-size: 12px !important; border-radius: 6px !important;
+}
+.stTextInput > div > div > input:focus {
+  border-color: var(--racing-500) !important; box-shadow: 0 0 0 1px var(--racing-500) !important;
 }
 
-/* Cards */
-.glass-card {
-    background: rgba(26, 26, 46, 0.7);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    border: 1px solid rgba(255,255,255,0.06);
-    border-radius: 16px;
-    padding: 24px;
-    margin-bottom: 16px;
-    transition: all 0.3s ease;
-}
+.scd-footer { border-top: 1px solid var(--carbon-800); padding-top: 16px; margin-top: 24px; text-align: center; font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.16em; color: var(--carbon-600); }
 
-.glass-card:hover {
-    border-color: rgba(255,255,255,0.12);
-    box-shadow: 0 8px 32px rgba(0,0,0,0.3);
-}
-
-/* Status badges */
-.status-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 16px;
-    border-radius: 100px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.75rem;
-    font-weight: 600;
-    letter-spacing: 1px;
-    text-transform: uppercase;
-}
-
-.status-online {
-    background: rgba(0, 212, 126, 0.12);
-    color: #00d47e;
-    border: 1px solid rgba(0, 212, 126, 0.25);
-}
-
-.status-offline {
-    background: rgba(255, 58, 58, 0.12);
-    color: #ff3a3a;
-    border: 1px solid rgba(255, 58, 58, 0.25);
-}
-
-/* Stress label display */
-.stress-label-container {
-    text-align: center;
-    padding: 32px 24px;
-    border-radius: 20px;
-    position: relative;
-    overflow: hidden;
-}
-
-.stress-label-container::before {
-    content: '';
-    position: absolute;
-    top: 0; left: 0; right: 0; bottom: 0;
-    opacity: 0.08;
-    border-radius: 20px;
-}
-
-.stress-stressed { background: rgba(255, 58, 58, 0.08); border: 1px solid rgba(255, 58, 58, 0.2); }
-.stress-stressed::before { background: var(--gradient-stressed); }
-.stress-tired { background: rgba(255, 186, 8, 0.08); border: 1px solid rgba(255, 186, 8, 0.2); }
-.stress-tired::before { background: var(--gradient-tired); }
-.stress-calm { background: rgba(0, 212, 126, 0.08); border: 1px solid rgba(0, 212, 126, 0.2); }
-.stress-calm::before { background: var(--gradient-calm); }
-
-.stress-emoji {
-    font-size: 3.5rem;
-    margin-bottom: 8px;
-    display: block;
-    filter: drop-shadow(0 4px 12px rgba(0,0,0,0.3));
-}
-
-.stress-text {
-    font-family: 'Inter', sans-serif;
-    font-weight: 800;
-    font-size: 1.8rem;
-    letter-spacing: 2px;
-    text-transform: uppercase;
-}
-
-.stress-text-stressed { color: #ff3a3a; }
-.stress-text-tired { color: #ffba08; }
-.stress-text-calm { color: #00d47e; }
-
-/* Transcript box */
-.transcript-box {
-    background: rgba(26, 26, 46, 0.9);
-    border: 1px solid var(--border-color);
-    border-radius: 12px;
-    padding: 20px 24px;
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 1rem;
-    line-height: 1.8;
-    color: var(--text-primary);
-    position: relative;
-}
-
-.transcript-box::before {
-    content: '📻 TRANSCRIPT';
-    position: absolute;
-    top: -10px;
-    left: 16px;
-    background: var(--bg-primary);
-    padding: 0 8px;
-    font-size: 0.65rem;
-    letter-spacing: 2px;
-    color: var(--text-secondary);
-    font-family: 'Inter', sans-serif;
-    font-weight: 700;
-}
-
-/* Metric cards */
-.metric-card {
-    background: rgba(26, 26, 46, 0.5);
-    border: 1px solid var(--border-color);
-    border-radius: 12px;
-    padding: 16px;
-    text-align: center;
-}
-
-.metric-label {
-    font-family: 'Inter', sans-serif;
-    font-size: 0.7rem;
-    font-weight: 700;
-    letter-spacing: 2px;
-    text-transform: uppercase;
-    color: var(--text-secondary);
-    margin-bottom: 6px;
-}
-
-.metric-value {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 1.6rem;
-    font-weight: 600;
-}
-
-/* Clip info */
-.clip-info {
-    font-family: 'JetBrains Mono', monospace;
-    font-size: 0.85rem;
-    color: var(--text-secondary);
-    line-height: 1.8;
-}
-
-.clip-info strong {
-    color: var(--text-primary);
-    font-weight: 600;
-}
-
-/* Pulse animation for live indicator */
-@keyframes pulse {
-    0% { box-shadow: 0 0 0 0 rgba(0, 212, 126, 0.5); }
-    70% { box-shadow: 0 0 0 6px rgba(0, 212, 126, 0); }
-    100% { box-shadow: 0 0 0 0 rgba(0, 212, 126, 0); }
-}
-
-.pulse-dot {
-    width: 8px;
-    height: 8px;
-    background: #00d47e;
-    border-radius: 50%;
-    display: inline-block;
-    animation: pulse 2s infinite;
-}
-
-/* Section headers */
-.section-header {
-    font-family: 'Inter', sans-serif;
-    font-weight: 700;
-    font-size: 0.75rem;
-    letter-spacing: 3px;
-    text-transform: uppercase;
-    color: var(--text-secondary);
-    margin-bottom: 16px;
-    padding-bottom: 8px;
-    border-bottom: 1px solid var(--border-color);
-}
-
-/* Audio player styling */
-audio {
-    width: 100% !important;
-    border-radius: 8px !important;
-}
-
-/* Divider */
-.custom-divider {
-    height: 1px;
-    background: linear-gradient(90deg, transparent, var(--border-color), transparent);
-    margin: 24px 0;
-}
+.scd-error { display: flex; align-items: flex-start; gap: 8px; border: 1px solid rgba(225,6,0,0.4); background: rgba(225,6,0,0.05); border-radius: 6px; padding: 10px 14px; margin-top: 8px; }
+.scd-error-text { font-size: 13px; color: var(--racing-400); }
 </style>
 """, unsafe_allow_html=True)
 
 
-# ─── Helper Functions ───────────────────────────────────────────
+# ─── Driver data ────────────────────────────────────────────────
+DRIVER_MAP = {
+    "VERMAX01": {"name": "Max Verstappen",  "num": 1,  "code": "VER", "team": "Oracle Red Bull Racing"},
+    "HAMLER01": {"name": "Lewis Hamilton",  "num": 44, "code": "HAM", "team": "Mercedes"},
+    "LECCHA01": {"name": "Charles Leclerc", "num": 16, "code": "LEC", "team": "Ferrari"},
+    "NORLAN01": {"name": "Lando Norris",    "num": 4,  "code": "NOR", "team": "McLaren"},
+    "SAINCAR01":{"name": "Carlos Sainz",    "num": 55, "code": "SAI", "team": "Ferrari"},
+    "RUSGER01": {"name": "George Russell",  "num": 63, "code": "RUS", "team": "Mercedes"},
+    "PIAOCS01": {"name": "Oscar Piastri",   "num": 81, "code": "PIA", "team": "McLaren"},
+    "ALOFER01": {"name": "Fernando Alonso", "num": 14, "code": "ALO", "team": "Aston Martin"},
+    "STRLAN01": {"name": "Lance Stroll",    "num": 18, "code": "STR", "team": "Aston Martin"},
+    "GASPIA01": {"name": "Pierre Gasly",    "num": 10, "code": "GAS", "team": "Alpine"},
+    "OCOEST01": {"name": "Esteban Ocon",    "num": 31, "code": "OCO", "team": "Alpine"},
+    "TSUYU01":  {"name": "Yuki Tsunoda",    "num": 22, "code": "TSU", "team": "RB"},
+    "RICDAN01": {"name": "Daniel Ricciardo","num": 3,  "code": "RIC", "team": "RB"},
+    "HULNIC01": {"name": "Nico Hulkenberg", "num": 27, "code": "HUL", "team": "Haas"},
+    "BOTVAL01": {"name": "Valtteri Bottas", "num": 77, "code": "BOT", "team": "Kick Sauber"},
+    "ZHOGUN01": {"name": "Guanyu Zhou",     "num": 24, "code": "ZHO", "team": "Kick Sauber"},
+    "MAGNKE01": {"name": "Kevin Magnussen", "num": 20, "code": "MAG", "team": "Haas"},
+    "ALBALE01": {"name": "Alex Albon",      "num": 23, "code": "ALB", "team": "Williams"},
+    "SARLOG01": {"name": "Logan Sargeant",  "num": 2,  "code": "SAR", "team": "Williams"},
+    "LAWLIA01": {"name": "Liam Lawson",     "num": 40, "code": "LAW", "team": "AlphaTauri"},
+    "BREHAR01": {"name": "Brendon Hartley", "num": 28, "code": "HAR", "team": "Toro Rosso"},
+}
+
+
 @st.cache_resource(show_spinner=False)
 def load_f1_dataset():
-    """Load the locally-saved MikCil/f1-team-radio dataset."""
     from datasets import load_from_disk
-    dataset_path = Path("datasets/f1-team-radio")
-    if not dataset_path.exists():
+    p = Path("datasets/f1-team-radio")
+    if not p.exists():
         return None
-    ds = load_from_disk(str(dataset_path))
-    return ds["train"]
+    return load_from_disk(str(p))["train"]
 
 
-def _is_ngrok_or_local(url: str) -> bool:
-    """Check if the URL is a local or ngrok backend."""
-    return any(kw in url for kw in ("ngrok", "localhost", "127.0.0.1"))
+@st.cache_data(ttl=3600, show_spinner=False)
+def fetch_lap_data(driver_number: int) -> pd.DataFrame | None:
+    try:
+        r = requests.get(
+            f"https://api.openf1.org/v1/laps?session_key=latest&driver_number={driver_number}",
+            timeout=10
+        )
+        if r.status_code == 200 and r.json():
+            df = pd.DataFrame(r.json())
+            df = df.dropna(subset=["lap_duration", "lap_number"])
+            df = df[df["lap_duration"] > 30]
+            return df.sort_values("lap_number").reset_index(drop=True)
+    except Exception:
+        pass
+    return None
+
+
+def audio_array_to_wav_bytes(arr: np.ndarray, sr: int) -> bytes:
+    buf = io.BytesIO()
+    sf.write(buf, arr, sr, format="WAV", subtype="PCM_16")
+    buf.seek(0)
+    return buf.read()
 
 
 def _normalize_hf_url(url: str) -> str:
-    """Convert any HF Space URL format to the short 'owner/space' format.
-    
-    Accepts:
-        https://huggingface.co/spaces/Navneet17/silent-co-driver
-        https://Navneet17-silent-co-driver.hf.space
-        Navneet17/silent-co-driver
-    Returns:
-        Navneet17/silent-co-driver
-    """
+    if not url:
+        return "Navneet17/silent-co-driver"
     url = url.strip().rstrip("/")
-    # Full HF URL: https://huggingface.co/spaces/Owner/Name
     if "huggingface.co/spaces/" in url:
-        parts = url.split("huggingface.co/spaces/")[-1]
-        return parts
-    # HF subdomain: https://Owner-Name.hf.space
-    if ".hf.space" in url:
-        subdomain = url.split("//")[-1].split(".hf.space")[0]
-        # The first segment before '-' is the owner, rest is the space name
-        # But this is ambiguous, so just return the subdomain URL as-is
-        return url
-    # Already in short format
+        return url.split("huggingface.co/spaces/")[-1]
     return url
 
 
-def check_backend_health(base_url: str, hf_token: str | None = None) -> dict | None:
-    """Ping the backend (supports both FastAPI/ngrok and Hugging Face Spaces)."""
+def _is_ngrok_or_local(url: str) -> bool:
+    return any(k in url for k in ("ngrok", "localhost", "127.0.0.1"))
+
+
+def check_backend_health(base_url: str, hf_token: str | None = None) -> bool:
     try:
-        if _is_ngrok_or_local(base_url):
-            headers = {"ngrok-skip-browser-warning": "true"}
-            r = requests.get(f"{base_url}/health", headers=headers, timeout=8)
-            r.raise_for_status()
-            return r.json()
+        url = base_url or "Navneet17/silent-co-driver"
+        if _is_ngrok_or_local(url):
+            r = requests.get(f"{url}/health",
+                             headers={"ngrok-skip-browser-warning": "true"}, timeout=8)
+            return r.status_code == 200
         else:
-            # Hugging Face Space (Gradio)
             from gradio_client import Client
-            hf_id = _normalize_hf_url(base_url)
-            client = Client(hf_id, hf_token=hf_token or None)
-            return {"status": "ok", "device": "HF ZeroGPU"}
-    except Exception as e:
-        return None
+            Client(_normalize_hf_url(url), hf_token=hf_token)
+            return True
+    except Exception:
+        return False
 
 
-def send_audio_for_analysis(
-    base_url: str,
-    audio_bytes: bytes,
-    clip_id: str = "dashboard-clip",
-    driver: str | None = None,
-    hf_token: str | None = None,
-) -> dict:
-    """POST audio to the backend (supports both FastAPI and HF Spaces)."""
-    if _is_ngrok_or_local(base_url):
-        headers = {"ngrok-skip-browser-warning": "true"}
-        files = {"audio_file": ("clip.wav", audio_bytes, "audio/wav")}
-        data = {"clip_id": clip_id}
-        if driver:
-            data["driver"] = driver
+def send_audio_for_analysis(base_url: str, audio_bytes: bytes,
+                             clip_id: str = "", driver: str = "",
+                             hf_token: str | None = None) -> dict:
+    url = base_url or "Navneet17/silent-co-driver"
+    if _is_ngrok_or_local(url):
         r = requests.post(
-            f"{base_url}/analyze",
-            headers=headers,
-            files=files,
-            data=data,
+            f"{url}/analyze",
+            headers={"ngrok-skip-browser-warning": "true"},
+            files={"audio_file": ("clip.wav", audio_bytes, "audio/wav")},
+            data={"clip_id": clip_id, "driver": driver},
             timeout=120,
         )
         r.raise_for_status()
         return r.json()
     else:
-        # Hugging Face Space (Gradio)
         from gradio_client import Client, handle_file
-        
-        hf_id = _normalize_hf_url(base_url)
-        tmp_path = ""
+        hf_id = _normalize_hf_url(url)
+        tmp = ""
         try:
             with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
                 f.write(audio_bytes)
-                tmp_path = f.name
-                
-            client = Client(hf_id, hf_token=hf_token or None)
-            
-            # Try to discover the correct api_name
-            api_info = client.view_api(return_format="dict")
-            named_endpoints = api_info.get("named_endpoints", {})
-            unnamed_endpoints = api_info.get("unnamed_endpoints", {})
-            
-            # Pick the first available endpoint
-            if named_endpoints:
-                api_name = list(named_endpoints.keys())[0]
-            elif unnamed_endpoints:
-                api_name = list(unnamed_endpoints.keys())[0]
-            else:
-                api_name = "/predict"
-            
-            result_str = client.predict(
-                handle_file(tmp_path),   # audio (positional)
-                clip_id,                  # clip_id (positional)
-                driver or "",             # driver (positional)
-                api_name=api_name,
-            )
-            if isinstance(result_str, str):
-                return json.loads(result_str)
-            elif isinstance(result_str, dict):
-                return result_str
-            else:
-                return json.loads(str(result_str))
+                tmp = f.name
+            client = Client(hf_id, hf_token=hf_token)
+            info = client.view_api(return_format="dict")
+            named = info.get("named_endpoints", {})
+            unnamed = info.get("unnamed_endpoints", {})
+            api_name = (list(named.keys())[0] if named
+                        else list(unnamed.keys())[0] if unnamed
+                        else "/predict")
+            res = client.predict(handle_file(tmp), clip_id, driver, api_name=api_name)
+            return json.loads(res) if isinstance(res, str) else res
         finally:
-            if tmp_path and os.path.exists(tmp_path):
-                os.remove(tmp_path)
+            if tmp and os.path.exists(tmp):
+                os.remove(tmp)
 
 
-def audio_array_to_wav_bytes(audio_array: np.ndarray, sr: int) -> bytes:
-    """Convert a numpy waveform to WAV bytes for upload and playback."""
-    buf = io.BytesIO()
-    sf.write(buf, audio_array, sr, format="WAV", subtype="PCM_16")
-    buf.seek(0)
-    return buf.read()
-
-
-def make_gauge(value: float, title: str, color: str) -> go.Figure:
-    """Create a sleek plotly gauge chart."""
-    fig = go.Figure(go.Indicator(
-        mode="gauge+number",
-        value=value,
-        number={"font": {"size": 28, "color": color, "family": "JetBrains Mono"}},
-        title={"text": title, "font": {"size": 13, "color": "#8888a8", "family": "Inter"}},
-        gauge={
-            "axis": {
-                "range": [0, 1],
-                "tickwidth": 0,
-                "tickcolor": "#2a2a3e",
-                "dtick": 0.25,
-                "tickfont": {"size": 9, "color": "#555"},
-            },
-            "bar": {"color": color, "thickness": 0.35},
-            "bgcolor": "#1a1a2e",
-            "borderwidth": 0,
-            "steps": [
-                {"range": [0, 0.33], "color": "rgba(255,255,255,0.02)"},
-                {"range": [0.33, 0.66], "color": "rgba(255,255,255,0.04)"},
-                {"range": [0.66, 1], "color": "rgba(255,255,255,0.06)"},
-            ],
-        },
-    ))
-    fig.update_layout(
-        height=180,
-        margin=dict(l=20, r=20, t=40, b=10),
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        font={"family": "Inter"},
-    )
-    return fig
-
-
-DRIVER_MAP = {
-    "HAMLER01": "Lewis Hamilton",
-    "VERMAX01": "Max Verstappen",
-    "LECCHA01": "Charles Leclerc",
-    "NORLAN01": "Lando Norris",
-    "SAINCAR01": "Carlos Sainz",
-    "RUSGER01": "George Russell",
-    "PIAOCS01": "Oscar Piastri",
-    "ALOFER01": "Fernando Alonso",
-    "STRLAN01": "Lance Stroll",
-    "GASPIA01": "Pierre Gasly",
-    "OCOEST01": "Esteban Ocon",
-    "TSUYU01": "Yuki Tsunoda",
-    "RICDAN01": "Daniel Ricciardo",
-    "HULNIC01": "Nico Hulkenberg",
-    "BOTVAL01": "Valtteri Bottas",
-    "ZHOGUN01": "Guanyu Zhou",
-    "MAGNKE01": "Kevin Magnussen",
-    "ALBALE01": "Alex Albon",
-    "SARLOG01": "Logan Sargeant",
-    "DEVNYE01": "Nyck de Vries",
-    "LAWLIA01": "Liam Lawson",
-    "BREHAR01": "Brendon Hartley",
+# ─── Default demo data ──────────────────────────────────────────
+DEMO_DRIVER_ID = "VERMAX01"
+DEMO_ANALYSIS = {
+    "clip_id": "demo-ver-lap42",
+    "driver": "VER",
+    "transcript": "The rear tyres are completely gone. I cannot drive this anymore.",
+    "arousal": 0.740,
+    "valence": 0.280,
+    "dominance": 0.610,
+    "stress_label": "STRESSED",
+    "confidence_note": None,
+    "isDemo": True,
 }
 
 
-def get_driver_name(driver_id: str) -> str:
-    """Resolve driver code to full name."""
-    return DRIVER_MAP.get(driver_id, driver_id)
+# ─── Session state init ─────────────────────────────────────────
+defaults = {
+    "backend_url": "Navneet17/silent-co-driver",
+    "analysis_result": DEMO_ANALYSIS,
+    "dataset_clip_idx": None,
+    "error_msg": None,
+    "backend_status": "checking",
+}
+for k, v in defaults.items():
+    if k not in st.session_state:
+        st.session_state[k] = v
+
+hf_token = os.getenv("HF_TOKEN") or None
+
+# Auto-ping backend once per session
+if st.session_state.backend_status == "checking":
+    ok = check_backend_health(st.session_state.backend_url, hf_token)
+    st.session_state.backend_status = "connected" if ok else "disconnected"
 
 
-# ─── Sidebar ────────────────────────────────────────────────────
-with st.sidebar:
-    st.markdown("""
-    <div style="text-align:center; margin-bottom: 24px;">
-        <span style="font-size: 2.5rem;">🏎️</span><br>
-        <span style="font-family: Inter; font-weight: 800; font-size: 1.2rem;
-              background: linear-gradient(135deg, #ff3a3a, #3a8bff);
-              -webkit-background-clip: text; -webkit-text-fill-color: transparent;">
-            SILENT CO-DRIVER
-        </span>
+# ─── Resolve active clip ────────────────────────────────────────
+dataset = load_f1_dataset()
+active_driver_id = DEMO_DRIVER_ID
+active_audio: bytes | None = None
+active_filename = "demo-ver-lap42.wav"
+active_clip_id = st.session_state.analysis_result.get("clip_id", "demo-ver-lap42")
+
+uploaded = st.session_state.get("uploaded_audio_file")
+if uploaded is not None:
+    active_audio = uploaded.getvalue()
+    active_filename = uploaded.name
+    for did, meta in DRIVER_MAP.items():
+        if meta["code"].lower() in active_filename.lower():
+            active_driver_id = did
+            break
+    active_clip_id = f"clip-{active_filename}"
+elif st.session_state.dataset_clip_idx is not None and dataset:
+    idx = st.session_state.dataset_clip_idx
+    sample = dataset[idx]
+    active_driver_id = sample.get("driver_id", DEMO_DRIVER_ID)
+    arr = np.array(sample["audio"]["array"], dtype=np.float32)
+    sr = sample["audio"]["sampling_rate"]
+    active_audio = audio_array_to_wav_bytes(arr, sr)
+    active_filename = f"dataset_clip_{idx}.wav"
+    active_clip_id = f"clip-{idx}"
+
+drv = DRIVER_MAP.get(active_driver_id,
+                     {"name": "Unknown Driver", "num": 0, "code": "UNK", "team": "Unknown Team"})
+is_demo = st.session_state.analysis_result.get("isDemo", True)
+
+
+# ═══════════════════════════════════════════════════════════════
+# UI RENDERING
+# ═══════════════════════════════════════════════════════════════
+
+# ── Header ──────────────────────────────────────────────────────
+status = st.session_state.backend_status
+dot_cls = (
+    "scd-dot-amber" if status == "checking"
+    else "scd-dot-green" if status == "connected"
+    else "scd-dot-red"
+)
+status_text = (
+    "CHECKING BACKEND\u2026" if status == "checking"
+    else "BACKEND CONNECTED" if status == "connected"
+    else "BACKEND OFFLINE \u2014 DEMO MODE"
+)
+
+st.markdown(f"""
+<div class="scd-header">
+  <div class="scd-header-inner">
+    <div class="scd-logo-row">
+      <div class="scd-logo-icon">&#x25CC;</div>
+      <div>
+        <p class="scd-title">SILENT CO-DRIVER</p>
+        <p class="scd-subtitle">F1 DRIVER RADIO MOOD ANALYSIS</p>
+      </div>
     </div>
-    """, unsafe_allow_html=True)
-
-    st.markdown('<p class="section-header">⚙️ Backend Configuration</p>', unsafe_allow_html=True)
-
-    backend_url = st.text_input(
-        "Backend URL",
-        value="Navneet17/silent-co-driver",
-        help="Paste ngrok URL, HF Space ID (e.g. Navneet17/silent-co-driver), or full HF URL.",
-        label_visibility="collapsed",
-        placeholder="Navneet17/silent-co-driver",
-    )
-    backend_url = backend_url.rstrip("/")
-
-    # Load token purely from .env file (removed from UI)
-    hf_token = os.getenv("HF_TOKEN", "")
-    if not hf_token:
-        hf_token = None
-
-    # Health check
-    if st.button("🔍 Check Connection", use_container_width=True):
-        with st.spinner("Pinging backend..."):
-            health = check_backend_health(backend_url, hf_token=hf_token)
-        if health and health.get("status") == "ok":
-            device = health.get("device", "unknown")
-            st.markdown(
-                f'<span class="status-badge status-online">'
-                f'<span class="pulse-dot"></span> CONNECTED · {device.upper()}</span>',
-                unsafe_allow_html=True,
-            )
-        else:
-            st.markdown(
-                '<span class="status-badge status-offline">⬤ OFFLINE</span>',
-                unsafe_allow_html=True,
-            )
-
-    st.markdown('<div class="custom-divider"></div>', unsafe_allow_html=True)
-    st.markdown('<p class="section-header">📂 Dataset</p>', unsafe_allow_html=True)
-
-    dataset = load_f1_dataset()
-    if dataset is None:
-        st.error("Dataset not found at `datasets/f1-team-radio`.")
-        st.stop()
-
-    total_clips = len(dataset)
-    st.markdown(f"<p style='color:#8888a8; font-size:0.85rem;'>"
-                f"Loaded <strong style='color:#e8e8f0;'>{total_clips:,}</strong> F1 radio clips</p>",
-                unsafe_allow_html=True)
-
-    # Gather unique drivers
-    unique_drivers = sorted(set(dataset["driver_id"]))
-    driver_display = ["🎲 Random Driver"] + [
-        f"{get_driver_name(d)} ({d})" for d in unique_drivers
-    ]
-    selected_driver_display = st.selectbox("Select Driver", driver_display, index=0)
-
-    if st.button("🎙️ Load Random Clip", use_container_width=True, type="primary"):
-        if selected_driver_display == "🎲 Random Driver":
-            idx = random.randint(0, total_clips - 1)
-        else:
-            # Extract driver_id from display string
-            driver_code = selected_driver_display.split("(")[-1].rstrip(")")
-            driver_indices = [i for i, d in enumerate(dataset["driver_id"]) if d == driver_code]
-            idx = random.choice(driver_indices) if driver_indices else random.randint(0, total_clips - 1)
-        st.session_state["selected_clip_idx"] = idx
-
-    st.markdown('<div class="custom-divider"></div>', unsafe_allow_html=True)
-    st.markdown(
-        "<p style='color:#555; font-size:0.7rem; text-align:center; margin-top:32px;'>"
-        "Silent Co-Driver v0.1.0<br>Phase 4 · Streamlit Dashboard</p>",
-        unsafe_allow_html=True,
-    )
-
-
-# ─── Main Content ───────────────────────────────────────────────
-st.markdown("""
-<div style="margin-bottom: 32px;">
-    <p class="hero-title">Silent Co-Driver</p>
-    <p class="hero-subtitle">F1 Team Radio · Speech & Stress Analysis</p>
+    <div class="scd-status-pill">
+      <span class="scd-dot {dot_cls}"></span>
+      {status_text}
+    </div>
+  </div>
 </div>
 """, unsafe_allow_html=True)
 
-
-# ─── Clip Section ───────────────────────────────────────────────
-if "selected_clip_idx" not in st.session_state:
-    st.markdown("""
-    <div class="glass-card" style="text-align:center; padding: 60px 24px;">
-        <span style="font-size: 4rem; display:block; margin-bottom: 16px;">📻</span>
-        <p style="color: var(--text-primary); font-size: 1.1rem; font-weight: 600; margin-bottom: 8px;">
-            No clip selected
-        </p>
-        <p style="color: var(--text-secondary); font-size: 0.9rem;">
-            Use the sidebar to select a driver and click <strong>Load Random Clip</strong> to get started.
-        </p>
-    </div>
-    """, unsafe_allow_html=True)
-    st.stop()
-
-# Load the selected clip
-idx = st.session_state["selected_clip_idx"]
-sample = dataset[idx]
-audio_field = sample["audio"]
-audio_array = np.array(audio_field["array"], dtype=np.float32)
-sr = audio_field["sampling_rate"]
-wav_bytes = audio_array_to_wav_bytes(audio_array, sr)
-
-driver_id = sample.get("driver_id", "Unknown")
-driver_name = get_driver_name(driver_id)
-gp = sample.get("grand_prix", "Unknown GP")
-session_date = sample.get("session_date", "")
-ground_truth = sample.get("transcription", "")
-duration = len(audio_array) / sr
-
-# Clip info + audio player
-col_info, col_player = st.columns([1, 1])
-
-with col_info:
+# Demo banner
+if is_demo:
+    demo_msg = (
+        "Backend unavailable \u2014 showing illustrative sample data."
+        if status == "disconnected"
+        else "Showing illustrative sample data \u2014 not from live backend."
+    )
     st.markdown(f"""
-    <div class="glass-card">
-        <p class="section-header">🏁 Clip Information</p>
-        <div class="clip-info">
-            <strong>🏎️ Driver:</strong> {driver_name}<br>
-            <strong>🏆 Grand Prix:</strong> {gp}<br>
-            <strong>📅 Session:</strong> {session_date}<br>
-            <strong>⏱️ Duration:</strong> {duration:.2f}s @ {sr} Hz<br>
-            <strong>📝 Ground Truth:</strong> <em>"{ground_truth}"</em>
-        </div>
+    <div class="scd-demo-banner">
+      <span style="color:var(--amber-400);">&#x2726;</span>
+      <span class="scd-demo-badge">DEMO MODE</span>
+      <span class="scd-demo-text">{demo_msg}</span>
     </div>
     """, unsafe_allow_html=True)
 
-with col_player:
-    st.markdown("""
-    <div class="glass-card">
-        <p class="section-header">🔊 Audio Playback</p>
+# ── DRIVER card ─────────────────────────────────────────────────
+st.markdown(f"""
+<div class="scd-card">
+  <div class="scd-card-header">
+    <div class="scd-card-title-row">
+      <span class="scd-card-icon">&#x1F464;</span>
+      <span class="scd-card-title">DRIVER</span>
+    </div>
+  </div>
+  <div class="scd-card-body">
+    <div class="scd-driver-row">
+      <div class="scd-driver-num">{drv['num']}</div>
+      <div>
+        <p class="scd-driver-name">{drv['name']}</p>
+        <p class="scd-driver-team">
+          <span class="scd-driver-code">{drv['code']}</span>{drv['team']}
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+""", unsafe_allow_html=True)
+
+# ── RADIO AUDIO | DETECTED MOOD ─────────────────────────────────
+col_audio, col_mood = st.columns(2)
+
+with col_audio:
+    st.markdown(f"""
+    <div class="scd-card">
+      <div class="scd-card-header">
+        <div class="scd-card-title-row">
+          <span class="scd-card-icon">&#x25CE;</span>
+          <span class="scd-card-title">RADIO AUDIO</span>
+        </div>
+        <span class="scd-card-badge">UPLOAD / ANALYZE</span>
+      </div>
+      <div class="scd-card-body">
+        <div style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--carbon-400);margin-bottom:10px;">&#x2022; {active_filename}</div>
     """, unsafe_allow_html=True)
-    st.audio(wav_bytes, format="audio/wav")
-    st.markdown("</div>", unsafe_allow_html=True)
 
-# ─── Analyze Button ─────────────────────────────────────────────
-st.markdown("<div style='height: 8px'></div>", unsafe_allow_html=True)
+    if active_audio:
+        st.audio(active_audio, format="audio/wav")
 
-analyze_col1, analyze_col2, analyze_col3 = st.columns([1, 2, 1])
-with analyze_col2:
-    analyze_clicked = st.button(
-        "🧠  Analyze with AI",
-        use_container_width=True,
-        type="primary",
+    st.file_uploader(
+        "Drag & drop radio audio",
+        type=["wav", "mp3"],
+        key="uploaded_audio_file",
+        label_visibility="collapsed",
     )
 
-if analyze_clicked:
-    with st.spinner("🏎️ Sending audio to Kaggle GPU backend..."):
-        t0 = time.perf_counter()
-        try:
-            result = send_audio_for_analysis(
-                backend_url,
-                wav_bytes,
-                clip_id=f"clip-{idx}",
-                driver=driver_id,
-                hf_token=hf_token,
-            )
-            elapsed = time.perf_counter() - t0
-            st.session_state["analysis_result"] = result
-            st.session_state["analysis_time"] = elapsed
-        except requests.exceptions.ConnectionError:
-            st.error("❌ Could not connect to backend. Is the Kaggle notebook running?")
-            st.stop()
-        except requests.exceptions.HTTPError as e:
-            st.error(f"❌ Backend returned an error: {e}")
-            st.stop()
-        except Exception as e:
-            st.error(f"❌ Unexpected error: {e}")
-            st.stop()
+    c1, c2 = st.columns([3, 2])
+    with c1:
+        st.markdown("<p style='font-family:JetBrains Mono,monospace;font-size:10px;color:var(--carbon-500);margin-bottom:4px;'>.WAV / .MP3 &#x2014; click to browse</p>", unsafe_allow_html=True)
+    with c2:
+        if dataset and st.button("&#x1F3B2; Random Clip", use_container_width=True):
+            st.session_state.dataset_clip_idx = random.randint(0, len(dataset) - 1)
+            st.rerun()
 
-# ─── Results Display ────────────────────────────────────────────
-if "analysis_result" in st.session_state:
-    result = st.session_state["analysis_result"]
-    elapsed = st.session_state.get("analysis_time", 0)
+    if st.session_state.get("uploaded_audio_file") and st.session_state.dataset_clip_idx is not None:
+        st.markdown("<p style='font-family:JetBrains Mono,monospace;font-size:10px;color:var(--amber-400);'>Clear uploaded file (&#x2715;) to use random clips.</p>", unsafe_allow_html=True)
 
-    st.markdown('<div class="custom-divider"></div>', unsafe_allow_html=True)
+    if status == "disconnected":
+        st.markdown("<p style='font-family:JetBrains Mono,monospace;font-size:10px;color:var(--carbon-500);margin-top:6px;'>Backend offline &#x2014; analysis disabled. Demo Mode is active.</p>", unsafe_allow_html=True)
 
-    stress = result.get("stress_label", "Calm")
-    transcript = result.get("transcript", "")
-    arousal = result.get("arousal", 0)
-    dominance = result.get("dominance", 0)
-    valence = result.get("valence", 0)
+    analyze_disabled = active_audio is None or status == "disconnected"
+    if st.button("ANALYZE RADIO", use_container_width=True, type="primary", disabled=analyze_disabled):
+        with st.spinner("Analyzing radio clip\u2026"):
+            try:
+                res = send_audio_for_analysis(
+                    st.session_state.backend_url, active_audio,
+                    clip_id=active_clip_id, driver=drv["code"], hf_token=hf_token
+                )
+                res["isDemo"] = False
+                st.session_state.analysis_result = res
+                st.session_state.error_msg = None
+                st.session_state.backend_status = "connected"
+                st.rerun()
+            except Exception as e:
+                st.session_state.error_msg = str(e)
 
-    stress_lower = stress.lower()
-    stress_emoji_map = {"stressed": "🔴", "tired": "🟡", "calm": "🟢"}
-    stress_emoji = stress_emoji_map.get(stress_lower, "⚪")
+    if st.session_state.error_msg:
+        st.markdown(f"""
+        <div class="scd-error">
+          <span style="color:var(--racing-400);">&#x26A0;</span>
+          <span class="scd-error-text">{st.session_state.error_msg}</span>
+        </div>
+        """, unsafe_allow_html=True)
 
-    # Results header
+    st.markdown("</div></div>", unsafe_allow_html=True)
+
+with col_mood:
+    result = st.session_state.analysis_result
+    mood = result.get("stress_label", "STRESSED").upper()
+    mood_css = mood.lower() if mood in ("STRESSED", "TIRED", "CALM") else "unknown"
+    dot_color = {"stressed": "var(--racing-500)", "tired": "var(--amber-500)",
+                 "calm": "var(--emerald-500)", "unknown": "var(--carbon-500)"}[mood_css]
+
     st.markdown(f"""
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
-        <p class="section-header" style="margin:0; border:none; padding:0;">📊 Analysis Results</p>
-        <span style="font-family: 'JetBrains Mono'; font-size: 0.75rem; color: #555;">
-            ⚡ {elapsed:.2f}s inference
-        </span>
+    <div class="scd-card" style="height:100%;">
+      <div class="scd-card-header">
+        <div class="scd-card-title-row">
+          <span class="scd-card-icon">&#x2665;</span>
+          <span class="scd-card-title">DETECTED MOOD</span>
+        </div>
+      </div>
+      <div class="scd-card-body">
+        <div class="scd-mood-box scd-mood-{mood_css}">
+          <span class="scd-mood-label">
+            <span class="scd-mood-label-dot" style="background:{dot_color};"></span>
+            DETECTED MOOD
+          </span>
+          <span class="scd-mood-value scd-mood-val-{mood_css}">{mood}</span>
+        </div>
+      </div>
     </div>
     """, unsafe_allow_html=True)
 
-    # Stress Label + Transcript
-    col_stress, col_transcript = st.columns([1, 2])
+# ── TRANSCRIPT ───────────────────────────────────────────────────
+result = st.session_state.analysis_result
+transcript = result.get("transcript", "")
+conf_note = result.get("confidence_note")
+clip_id_display = result.get("clip_id", active_clip_id)
+is_demo_result = result.get("isDemo", True)
 
-    with col_stress:
-        st.markdown(f"""
-        <div class="stress-label-container stress-{stress_lower}">
-            <span class="stress-emoji">{stress_emoji}</span>
-            <span class="stress-text stress-text-{stress_lower}">{stress}</span>
+note_html = ""
+if is_demo_result:
+    note_html = "<p class='scd-confidence-note'><span style='color:var(--carbon-600);'>NOTE</span>&nbsp; Demo data &#x2014; illustrative values, not from live backend.</p>"
+elif conf_note:
+    note_html = f"<p class='scd-confidence-note'><span style='color:var(--carbon-600);'>NOTE</span>&nbsp; {conf_note}</p>"
+
+empty_transcript = not transcript or not transcript.strip()
+transcript_body = (
+    "<p style='text-align:center;font-style:italic;color:var(--carbon-400);font-size:14px;margin:8px 0;'>No speech detected.</p>"
+    if empty_transcript
+    else f"<p class='scd-transcript-text'>{transcript}</p>"
+)
+
+st.markdown(f"""
+<div class="scd-card">
+  <div class="scd-card-header">
+    <div class="scd-card-title-row">
+      <span class="scd-card-icon">&#x1F4C4;</span>
+      <span class="scd-card-title">DRIVER RADIO TRANSCRIPT</span>
+    </div>
+  </div>
+  <div class="scd-card-body">
+    <div class="scd-transcript-meta">
+      <span class="scd-transcript-dot"></span>RADIO
+      <span class="scd-transcript-code">{drv['code']}</span>
+      <span style="color:var(--carbon-500);">CLIP {clip_id_display}</span>
+    </div>
+    <div class="scd-transcript-box">
+      <span class="scd-transcript-quote">&#x201C;</span>
+      {transcript_body}
+    </div>
+    {note_html}
+  </div>
+</div>
+""", unsafe_allow_html=True)
+
+# ── EMOTION METRICS | LAP TIMES ──────────────────────────────────
+col_metrics, col_laps = st.columns(2)
+
+with col_metrics:
+    arousal   = result.get("arousal", 0.0)
+    valence   = result.get("valence", 0.0)
+    dominance = result.get("dominance", 0.0)
+
+    def metric_bar(label: str, value: float, color: str) -> str:
+        pct = max(0.0, min(1.0, value)) * 100
+        return f"""
+        <div class="scd-metric-row">
+          <span class="scd-metric-label">{label}</span>
+          <div class="scd-metric-track">
+            <div class="scd-metric-fill" style="width:{pct:.1f}%;background:{color};"></div>
+          </div>
+          <span class="scd-metric-val">{value:.3f}</span>
+        </div>"""
+
+    bars = (
+        metric_bar("AROUSAL",   arousal,   "#e10600") +
+        metric_bar("VALENCE",   valence,   "#3b82f6") +
+        metric_bar("DOMINANCE", dominance, "#a3e635")
+    )
+
+    st.markdown(f"""
+    <div class="scd-card" style="height:100%;">
+      <div class="scd-card-header">
+        <div class="scd-card-title-row">
+          <span class="scd-card-icon">&#x23F1;</span>
+          <span class="scd-card-title">EMOTION METRICS</span>
         </div>
-        """, unsafe_allow_html=True)
+      </div>
+      <div class="scd-card-body">{bars}</div>
+    </div>
+    """, unsafe_allow_html=True)
 
-    with col_transcript:
-        display_transcript = transcript if transcript else "<em style='color:#555;'>No speech detected</em>"
-        st.markdown(f"""
-        <div class="transcript-box">
-            {display_transcript}
+with col_laps:
+    lap_df = fetch_lap_data(drv["num"]) if drv["num"] > 0 else None
+    lap_source = "OPENF1 DATA" if lap_df is not None else "NO LAP DATA"
+
+    st.markdown(f"""
+    <div class="scd-card" style="height:100%;">
+      <div class="scd-card-header">
+        <div class="scd-card-title-row">
+          <span class="scd-card-icon">&#x1F551;</span>
+          <span class="scd-card-title">LAP TIMES</span>
         </div>
-        """, unsafe_allow_html=True)
+        <span class="scd-card-badge">{drv['code']} &#x2022; {lap_source}</span>
+      </div>
+      <div class="scd-card-body">
+    """, unsafe_allow_html=True)
 
-    st.markdown("<div style='height: 16px'></div>", unsafe_allow_html=True)
+    if lap_df is not None and not lap_df.empty:
+        event_lap = int(lap_df["lap_number"].median())
+        event_row = lap_df[lap_df["lap_number"] == event_lap]
 
-    # Gauge charts
-    g1, g2, g3 = st.columns(3)
+        fig = go.Figure()
+        fig.add_trace(go.Scatter(
+            x=lap_df["lap_number"], y=lap_df["lap_duration"],
+            mode="lines+markers",
+            line=dict(color="#e10600", width=2, shape="spline"),
+            marker=dict(size=3, color="#e10600"),
+            name="Lap Time",
+            hovertemplate="<b>Lap %{x}</b><br>%{y:.3f}s<extra></extra>",
+        ))
+        if not event_row.empty:
+            fig.add_trace(go.Scatter(
+                x=[event_lap], y=[event_row.iloc[0]["lap_duration"]],
+                mode="markers",
+                marker=dict(size=10, color="rgba(225,6,0,0)",
+                            line=dict(color="#e10600", width=2)),
+                name="Radio Event",
+                hovertemplate="<b>Lap %{x}</b> &#x2014; Radio Event<extra></extra>",
+            ))
 
-    with g1:
-        arousal_color = "#ff3a3a" if arousal > 0.55 else ("#ffba08" if arousal > 0.4 else "#3a8bff")
-        fig = make_gauge(arousal, "AROUSAL", arousal_color)
+        fig.update_layout(
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            font=dict(family="JetBrains Mono", color="#4a4a52", size=10),
+            margin=dict(l=0, r=0, t=8, b=0),
+            height=180, showlegend=False,
+            xaxis=dict(showgrid=True, gridcolor="#26262b", tickprefix="L",
+                       title=None, color="#4a4a52"),
+            yaxis=dict(showgrid=True, gridcolor="#26262b",
+                       title=None, color="#4a4a52", tickformat=".0f"),
+        )
         st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
 
-    with g2:
-        dom_color = "#8b5cf6"
-        fig = make_gauge(dominance, "DOMINANCE", dom_color)
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-
-    with g3:
-        val_color = "#00d47e" if valence > 0.45 else "#ff3a3a"
-        fig = make_gauge(valence, "VALENCE", val_color)
-        st.plotly_chart(fig, use_container_width=True, config={"displayModeBar": False})
-
-    # Confidence note
-    note = result.get("confidence_note")
-    if note:
+        fastest = lap_df.loc[lap_df["lap_duration"].idxmin()]
+        slowest = lap_df.loc[lap_df["lap_duration"].idxmax()]
         st.markdown(f"""
-        <div style="background: rgba(255,186,8,0.08); border: 1px solid rgba(255,186,8,0.2);
-                    border-radius: 8px; padding: 12px 16px; margin-top: 8px;">
-            <span style="color: #ffba08; font-size: 0.85rem;">⚠️ {note}</span>
+        <div style="font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--carbon-500);margin-top:6px;">
+          Fastest: L{int(fastest['lap_number'])} &#x2022; {fastest['lap_duration']:.3f}s &nbsp;&nbsp;
+          Slowest: L{int(slowest['lap_number'])} &#x2022; {slowest['lap_duration']:.3f}s
         </div>
         """, unsafe_allow_html=True)
+    else:
+        st.markdown(
+            f"<p style='font-family:JetBrains Mono,monospace;font-size:11px;color:var(--carbon-500);'>No recent OpenF1 lap data for {drv['name']}.</p>",
+            unsafe_allow_html=True
+        )
 
-    # Raw JSON expander
-    with st.expander("🔧 Raw API Response"):
-        st.json(result)
+    st.markdown("</div></div>", unsafe_allow_html=True)
+
+
+# ── ADVANCED / DEVELOPER ─────────────────────────────────────────
+with st.expander(">_ ADVANCED / DEVELOPER"):
+    st.markdown("<p style='font-family:JetBrains Mono,monospace;font-size:10px;letter-spacing:0.16em;color:var(--carbon-500);margin-bottom:4px;'>BACKEND URL</p>", unsafe_allow_html=True)
+    st.text_input("Backend URL", key="backend_url", label_visibility="collapsed")
+
+    st.markdown("<p style='font-family:JetBrains Mono,monospace;font-size:10px;letter-spacing:0.16em;color:var(--carbon-500);margin:12px 0 4px;'>CONNECTION CHECK</p>", unsafe_allow_html=True)
+    c1, c2, c3 = st.columns([1.2, 0.8, 4])
+    with c1:
+        check_clicked = st.button("&#x1F504; CHECK CONNECTION", use_container_width=True)
+    if check_clicked:
+        with st.spinner("Checking\u2026"):
+            ok = check_backend_health(st.session_state.backend_url, hf_token)
+        st.session_state.backend_status = "connected" if ok else "disconnected"
+        st.rerun()
+    with c2:
+        if st.session_state.backend_status == "connected":
+            st.markdown("<span style='color:#34d399;font-family:JetBrains Mono,monospace;font-size:11px;'>&#x2713; ONLINE</span>", unsafe_allow_html=True)
+        else:
+            st.markdown("<span style='color:#ff5b5b;font-family:JetBrains Mono,monospace;font-size:11px;'>&#x2715; OFFLINE</span>", unsafe_allow_html=True)
+    with c3:
+        st.markdown(f"<span style='color:var(--carbon-500);font-family:JetBrains Mono,monospace;font-size:10px;'>Current: {st.session_state.backend_status}</span>", unsafe_allow_html=True)
+
+    st.markdown("<p style='font-family:JetBrains Mono,monospace;font-size:10px;letter-spacing:0.16em;color:var(--carbon-500);margin:12px 0 4px;'>RAW API RESPONSE</p>", unsafe_allow_html=True)
+    if result.get("isDemo"):
+        st.code("No analysis response yet. Run ANALYZE RADIO to see the raw backend JSON.", language="text")
+    else:
+        st.json({k: v for k, v in result.items() if k != "isDemo"})
+
+# ── Footer ───────────────────────────────────────────────────────
+st.markdown("""
+<div class="scd-footer">SILENT CO-DRIVER &#xB7; F1 DRIVER RADIO MOOD ANALYSIS</div>
+""", unsafe_allow_html=True)
