@@ -9,6 +9,8 @@ venv/
 
 # Env / secrets
 .env
+.env.example
+server/.env
 
 # Data (audio + manifests are runtime artifacts, not source)
 data/raw/*
@@ -27,3 +29,5 @@ datasets/
 
 # OS
 .DS_Store
+
+.early.coverage
