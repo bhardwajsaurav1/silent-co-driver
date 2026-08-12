@@ -8,12 +8,14 @@ import {
   Timer,
   AlertTriangle,
   Sparkles,
+  CheckCircle2,
 } from 'lucide-react';
 import Header from '@/components/Header';
 import SectionCard from '@/components/SectionCard';
 import DriverCard from '@/components/DriverCard';
 import AudioPlayer from '@/components/AudioPlayer';
 import UploadAudio from '@/components/UploadAudio';
+import MikCilSelector from '@/components/MikCilSelector';
 import TranscriptCard from '@/components/TranscriptCard';
 import MoodCard from '@/components/MoodCard';
 import EmotionMetrics from '@/components/EmotionMetrics';
@@ -33,6 +35,8 @@ import {
   DEMO_FILENAME,
   AVAILABLE_DRIVERS,
   DEMO_DRIVER_LAP_SERIES,
+  MIKCIL_DATASET_CLIPS,
+  type MikCilClip,
   type LapDataPoint,
 } from '@/data/demoData';
 
@@ -43,7 +47,9 @@ function getLapNumber(filename: string): number | null {
 
 function App() {
   const [backendStatus, setBackendStatus] = useState<BackendStatus>('checking');
+  const [inputMode, setInputMode] = useState<'upload' | 'mikcil'>('upload');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [selectedMikCilClip, setSelectedMikCilClip] = useState<MikCilClip>(MIKCIL_DATASET_CLIPS[0]);
   const [audioSrc, setAudioSrc] = useState<string | null>(DEMO_AUDIO_URL);
   const [audioFilename, setAudioFilename] = useState<string>(DEMO_FILENAME);
   const [analysisState, setAnalysisState] = useState<AnalysisState>('idle');
@@ -63,7 +69,15 @@ function App() {
     };
   }, []);
 
-  const isDemo = result?.isDemo ?? true;
+  const isLiveResult = result ? !result.isDemo : false;
+
+  const activeDriverInfo = useMemo(() => {
+    if (inputMode === 'mikcil' && selectedMikCilClip) {
+      return selectedMikCilClip.driverInfo;
+    }
+    const found = AVAILABLE_DRIVERS.find((d) => d.code === selectedDriverCode);
+    return found || DEMO_DRIVER;
+  }, [inputMode, selectedMikCilClip, selectedDriverCode]);
 
   const lapSeries = DEMO_DRIVER_LAP_SERIES[selectedDriverCode];
   const lapSourceLabel = lapSeries
@@ -76,7 +90,7 @@ function App() {
   const lapData: LapDataPoint[] = useMemo(() => {
     const base = lapSeries?.laps ?? [];
     const shouldAttachRadioEvent =
-      selectedDriverCode === DEMO_DRIVER.code && radioEventLap !== null && result !== null;
+      radioEventLap !== null && result !== null;
 
     if (!shouldAttachRadioEvent) return base;
 
@@ -91,7 +105,45 @@ function App() {
         }
         : point,
     );
-  }, [lapSeries, radioEventLap, result, selectedDriverCode]);
+  }, [lapSeries, radioEventLap, result]);
+
+  const handleModeSwitch = useCallback(
+    (mode: 'upload' | 'mikcil') => {
+      setInputMode(mode);
+      setErrorMsg(null);
+      if (mode === 'upload') {
+        if (selectedFile) {
+          setAudioSrc(URL.createObjectURL(selectedFile));
+          setAudioFilename(selectedFile.name);
+        } else {
+          setAudioSrc(DEMO_AUDIO_URL);
+          setAudioFilename(DEMO_FILENAME);
+        }
+      } else {
+        setAudioSrc(selectedMikCilClip.audioUrl);
+        setAudioFilename(selectedMikCilClip.filename);
+        setSelectedDriverCode(selectedMikCilClip.driverInfo.code);
+        if (result.isDemo) {
+          setResult(selectedMikCilClip.sampleAnalysis);
+        }
+      }
+    },
+    [selectedFile, selectedMikCilClip, result?.isDemo],
+  );
+
+  const handleSelectMikCilClip = useCallback(
+    (clip: MikCilClip) => {
+      setSelectedMikCilClip(clip);
+      setAudioSrc(clip.audioUrl);
+      setAudioFilename(clip.filename);
+      setSelectedDriverCode(clip.driverInfo.code);
+      setErrorMsg(null);
+      if (result.isDemo) {
+        setResult(clip.sampleAnalysis);
+      }
+    },
+    [result?.isDemo],
+  );
 
   const handleFileSelect = useCallback((file: File | null) => {
     setSelectedFile(file);
@@ -106,31 +158,50 @@ function App() {
   }, []);
 
   const handleAnalyze = useCallback(async () => {
-    let fileToAnalyze = selectedFile;
-    if (!fileToAnalyze) {
-      if (!audioSrc) {
-        setErrorMsg('Please upload a valid audio file.');
-        return;
+    let fileToAnalyze: File | null = null;
+    let clipIdToUse = `clip-${Date.now()}`;
+    let driverToUse = selectedDriverCode;
+
+    if (inputMode === 'upload') {
+      fileToAnalyze = selectedFile;
+      if (!fileToAnalyze) {
+        if (!audioSrc) {
+          setErrorMsg('Please upload a valid audio file.');
+          return;
+        }
+        try {
+          const fetchRes = await fetch(audioSrc);
+          const blob = await fetchRes.blob();
+          fileToAnalyze = new File([blob], audioFilename || 'clip.wav', {
+            type: blob.type || 'audio/wav',
+          });
+        } catch {
+          setErrorMsg('Unable to process the selected audio clip.');
+          return;
+        }
       }
+    } else {
+      clipIdToUse = selectedMikCilClip.id;
+      driverToUse = selectedMikCilClip.driverInfo.name;
       try {
-        const fetchRes = await fetch(audioSrc);
+        const fetchRes = await fetch(selectedMikCilClip.audioUrl);
         const blob = await fetchRes.blob();
-        fileToAnalyze = new File([blob], audioFilename || 'clip.wav', {
+        fileToAnalyze = new File([blob], selectedMikCilClip.filename, {
           type: blob.type || 'audio/wav',
         });
-      } catch (e) {
-        setErrorMsg('Unable to process the selected audio clip.');
+      } catch {
+        setErrorMsg('Unable to fetch dataset audio clip.');
         return;
       }
     }
+
     setAnalysisState('analyzing');
     setErrorMsg(null);
     try {
-      const clipId = `clip-${Date.now()}`;
-      const res = await analyzeAudio(fileToAnalyze, clipId, selectedDriverCode || DEMO_DRIVER.code);
+      const res = await analyzeAudio(fileToAnalyze, clipIdToUse, driverToUse);
       setResult({
         clip_id: res.clip_id,
-        driver: res.driver || selectedDriverCode,
+        driver: res.driver || driverToUse,
         transcript: res.transcript,
         arousal: res.arousal,
         valence: res.valence,
@@ -144,15 +215,19 @@ function App() {
     } catch (err) {
       const msg =
         err instanceof TypeError
-          ? 'Analysis service unavailable — Demo Mode is active.'
+          ? 'Analysis service unavailable — reference dataset result active.'
           : err instanceof Error
             ? err.message
             : 'Unable to analyze this clip. Please try again.';
       setErrorMsg(msg);
       setAnalysisState('error');
-      setResult(DEMO_ANALYSIS);
+      if (inputMode === 'mikcil') {
+        setResult(selectedMikCilClip.sampleAnalysis);
+      } else {
+        setResult(DEMO_ANALYSIS);
+      }
     }
-  }, [selectedFile, audioSrc, audioFilename, selectedDriverCode]);
+  }, [inputMode, selectedFile, audioSrc, audioFilename, selectedDriverCode, selectedMikCilClip]);
 
   const analyzing = analysisState === 'analyzing';
 
@@ -161,37 +236,76 @@ function App() {
       <Header status={backendStatus} />
 
       <main className="mx-auto max-w-6xl px-4 py-5 sm:px-6 sm:py-6">
-        {/* Demo / live status banner */}
-        {(backendStatus === 'disconnected' || isDemo) && (
+        {/* Banner: Live AI Backend Result vs MikCil Demo vs Offline Demo */}
+        {isLiveResult ? (
+          <div className="mb-4 flex items-center gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2">
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+            <span className="font-mono text-[10px] tracking-[0.18em] text-emerald-400">LIVE BACKEND RESULT</span>
+            <span className="text-xs text-emerald-200">
+              Analysis produced by live AI model via private Hugging Face Space (/analyze_audio_api).
+            </span>
+          </div>
+        ) : inputMode === 'mikcil' ? (
+          <div className="mb-4 flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2">
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+            <span className="font-mono text-[10px] tracking-[0.18em] text-amber-400">MIKCIL DATASET MODE</span>
+            <span className="text-xs text-carbon-300">
+              Browsing MikCil/f1-team-radio dataset clips. Click ANALYZE RADIO to run live AI backend inference.
+            </span>
+          </div>
+        ) : (
           <div className="mb-4 flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2">
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-amber-400" />
             <span className="font-mono text-[10px] tracking-[0.18em] text-amber-400">DEMO MODE</span>
             <span className="text-xs text-carbon-300">
               {backendStatus === 'disconnected'
-                ? 'Backend unavailable — showing illustrative sample data.'
-                : 'Showing illustrative sample data — not from live backend.'}
+                ? 'Backend offline — showing illustrative sample data.'
+                : 'Showing illustrative sample data. Upload audio and click ANALYZE RADIO for live inference.'}
             </span>
           </div>
         )}
 
         {/* DRIVER — compact full width */}
         <SectionCard title="DRIVER" icon={<User className="h-4 w-4" />}>
-          <DriverCard driver={DEMO_DRIVER} />
+          <DriverCard driver={activeDriverInfo} />
         </SectionCard>
 
-        {/* Two-column: RADIO AUDIO | DETECTED MOOD */}
+        {/* Two-column top section: RADIO AUDIO (Left) | DETECTED MOOD + EMOTION METRICS Stack (Right) */}
         <div className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+          {/* LEFT: RADIO AUDIO Section with Mode Switcher */}
           <SectionCard
             title="RADIO AUDIO"
             icon={<RadioIcon className="h-4 w-4" />}
             badge={
-              <span className="font-mono text-[10px] tracking-[0.16em] text-carbon-500">
-                UPLOAD / ANALYZE
-              </span>
+              <div className="flex items-center gap-1 rounded border border-carbon-700 bg-carbon-900/80 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => handleModeSwitch('upload')}
+                  className={`rounded px-2.5 py-1 font-mono text-[10px] font-semibold tracking-[0.14em] transition ${
+                    inputMode === 'upload'
+                      ? 'bg-racing-500 text-white shadow'
+                      : 'text-carbon-400 hover:text-carbon-200'
+                  }`}
+                >
+                  UPLOAD AUDIO
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleModeSwitch('mikcil')}
+                  className={`rounded px-2.5 py-1 font-mono text-[10px] font-semibold tracking-[0.14em] transition ${
+                    inputMode === 'mikcil'
+                      ? 'bg-racing-500 text-white shadow'
+                      : 'text-carbon-400 hover:text-carbon-200'
+                  }`}
+                >
+                  MIKCIL DATASET
+                </button>
+              </div>
             }
           >
             <div className="space-y-3">
               <AudioPlayer src={audioSrc} filename={audioFilename} />
+
               <UploadAudio
                 onFileSelect={handleFileSelect}
                 selectedFile={selectedFile}
@@ -199,7 +313,18 @@ function App() {
                 analysisState={analysisState}
                 disabled={backendStatus === 'disconnected'}
                 hasAudioSrc={Boolean(audioSrc)}
-              />
+                hideDropzone={inputMode === 'mikcil'}
+              >
+                {inputMode === 'mikcil' && (
+                  <MikCilSelector
+                    clips={MIKCIL_DATASET_CLIPS}
+                    selectedClip={selectedMikCilClip}
+                    onSelectClip={handleSelectMikCilClip}
+                    disabled={analyzing}
+                  />
+                )}
+              </UploadAudio>
+
               {backendStatus === 'disconnected' && (
                 <p className="font-mono text-[10px] leading-relaxed tracking-wide text-carbon-500">
                   Backend offline — analysis disabled. Demo Mode is active.
@@ -215,33 +340,36 @@ function App() {
             </div>
           </SectionCard>
 
-          <SectionCard title="DETECTED MOOD" icon={<HeartPulse className="h-4 w-4" />}>
-            <MoodCard stressLabel={result.stress_label} />
-          </SectionCard>
+          {/* RIGHT: Stacked DETECTED MOOD + EMOTION METRICS */}
+          <div className="space-y-4">
+            <SectionCard title="DETECTED MOOD" icon={<HeartPulse className="h-4 w-4" />}>
+              <MoodCard stressLabel={result.stress_label} />
+            </SectionCard>
+
+            <SectionCard title="EMOTION METRICS" icon={<Gauge className="h-4 w-4" />}>
+              <EmotionMetrics
+                arousal={result.arousal}
+                valence={result.valence}
+                dominance={result.dominance}
+              />
+            </SectionCard>
+          </div>
         </div>
 
-        {/* TRANSCRIPT — full width */}
+        {/* DRIVER RADIO TRANSCRIPT — Full Width */}
         <div className="mt-4">
           <SectionCard title="DRIVER RADIO TRANSCRIPT" icon={<FileText className="h-4 w-4" />}>
             <TranscriptCard
               transcript={result.transcript}
               confidenceNote={result.confidence_note}
-              driverCode={DEMO_DRIVER.code}
+              driverCode={activeDriverInfo.code}
               clipId={result.clip_id}
             />
           </SectionCard>
         </div>
 
-        {/* Two-column: EMOTION METRICS | LAP TIMES */}
-        <div className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-          <SectionCard title="EMOTION METRICS" icon={<Gauge className="h-4 w-4" />}>
-            <EmotionMetrics
-              arousal={result.arousal}
-              valence={result.valence}
-              dominance={result.dominance}
-            />
-          </SectionCard>
-
+        {/* WIDE LAP TIMES CHART — Full Width */}
+        <div className="mt-4">
           <SectionCard
             title="LAP TIMES"
             icon={<Timer className="h-4 w-4" />}
@@ -269,7 +397,7 @@ function App() {
           </SectionCard>
         </div>
 
-        {/* ADVANCED / DEVELOPER */}
+        {/* ADVANCED / DEVELOPER — Full Width */}
         <div className="mt-4">
           <AdvancedPanel rawResponse={rawResponse} backendStatus={backendStatus} />
         </div>

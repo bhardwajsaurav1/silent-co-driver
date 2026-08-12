@@ -9,11 +9,13 @@ interface UploadAudioProps {
   analysisState: AnalysisState;
   disabled: boolean;
   hasAudioSrc?: boolean;
+  hideDropzone?: boolean;
+  children?: React.ReactNode;
 }
 
 const ACCEPTED = '.wav,.mp3,audio/wav,audio/mpeg,audio/mp3';
 
-function StartingLights({ active }: { active: boolean }) {
+export function StartingLights({ active }: { active: boolean }) {
   return (
     <div className="flex items-center gap-1.5">
       {[0, 1, 2, 3, 4].map((i) => (
@@ -37,6 +39,8 @@ export default function UploadAudio({
   analysisState,
   disabled,
   hasAudioSrc = false,
+  hideDropzone = false,
+  children,
 }: UploadAudioProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [dragOver, setDragOver] = useState(false);
@@ -58,62 +62,68 @@ export default function UploadAudio({
 
   return (
     <div className="space-y-3">
-      <input
-        ref={inputRef}
-        type="file"
-        accept={ACCEPTED}
-        className="hidden"
-        onChange={(e) => handleFiles(e.target.files)}
-      />
-
-      {!selectedFile ? (
-        <button
-          type="button"
-          onClick={() => inputRef.current?.click()}
-          onDragOver={(e) => {
-            e.preventDefault();
-            setDragOver(true);
-          }}
-          onDragLeave={() => setDragOver(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragOver(false);
-            handleFiles(e.dataTransfer.files);
-          }}
-          className={`flex w-full flex-col items-center justify-center gap-2 rounded-md border border-dashed px-4 py-6 text-center transition ${dragOver
-              ? 'border-racing-500 bg-racing-500/5'
-              : 'border-carbon-600 bg-carbon-800/30 hover:border-carbon-500 hover:bg-carbon-800/50'
-            }`}
-        >
-          <UploadCloud className="h-5 w-5 text-carbon-400" />
-          <span className="text-sm text-carbon-200">Drag &amp; drop radio audio</span>
-          <span className="font-mono text-[10px] tracking-wider text-carbon-400">
-            .WAV / .MP3 — click to browse
-          </span>
-        </button>
+      {hideDropzone ? (
+        children
       ) : (
-        <div className="flex items-center gap-3 rounded-md border border-carbon-600 bg-carbon-800/50 px-3 py-2.5">
-          <FileAudio className="h-5 w-5 shrink-0 text-racing-500" />
-          <span
-            className="min-w-0 flex-1 truncate text-sm text-carbon-100"
-            title={selectedFile.name}
-          >
-            {selectedFile.name}
-          </span>
-          <span className="shrink-0 font-mono text-[10px] text-carbon-400">
-            {(selectedFile.size / 1024).toFixed(0)} KB
-          </span>
-          {!analyzing && (
+        <>
+          <input
+            ref={inputRef}
+            type="file"
+            accept={ACCEPTED}
+            className="hidden"
+            onChange={(e) => handleFiles(e.target.files)}
+          />
+
+          {!selectedFile ? (
             <button
               type="button"
-              onClick={() => onFileSelect(null)}
-              aria-label="Remove file"
-              className="shrink-0 text-carbon-400 transition hover:text-racing-400"
+              onClick={() => inputRef.current?.click()}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOver(true);
+              }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragOver(false);
+                handleFiles(e.dataTransfer.files);
+              }}
+              className={`flex w-full flex-col items-center justify-center gap-2 rounded-md border border-dashed px-4 py-6 text-center transition ${dragOver
+                  ? 'border-racing-500 bg-racing-500/5'
+                  : 'border-carbon-600 bg-carbon-800/30 hover:border-carbon-500 hover:bg-carbon-800/50'
+                }`}
             >
-              <X className="h-4 w-4" />
+              <UploadCloud className="h-5 w-5 text-carbon-400" />
+              <span className="text-sm text-carbon-200">Drag &amp; drop radio audio</span>
+              <span className="font-mono text-[10px] tracking-wider text-carbon-400">
+                .WAV / .MP3 — click to browse
+              </span>
             </button>
+          ) : (
+            <div className="flex items-center gap-3 rounded-md border border-carbon-600 bg-carbon-800/50 px-3 py-2.5">
+              <FileAudio className="h-5 w-5 shrink-0 text-racing-500" />
+              <span
+                className="min-w-0 flex-1 truncate text-sm text-carbon-100"
+                title={selectedFile.name}
+              >
+                {selectedFile.name}
+              </span>
+              <span className="shrink-0 font-mono text-[10px] text-carbon-400">
+                {(selectedFile.size / 1024).toFixed(0)} KB
+              </span>
+              {!analyzing && (
+                <button
+                  type="button"
+                  onClick={() => onFileSelect(null)}
+                  aria-label="Remove file"
+                  className="shrink-0 text-carbon-400 transition hover:text-racing-400"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           )}
-        </div>
+        </>
       )}
 
       <div className="flex items-center gap-3">
