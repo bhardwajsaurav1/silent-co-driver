@@ -4,20 +4,28 @@ import uuid
 import torch
 import torch.nn as nn
 import librosa
+import numpy as np
 import gradio as gr
 import spaces
-from transformers import pipeline as hf_pipeline
+from faster_whisper import WhisperModel
 from transformers import Wav2Vec2FeatureExtractor
 from transformers.models.wav2vec2.modeling_wav2vec2 import Wav2Vec2Model, Wav2Vec2PreTrainedModel
 
 # ─── Configuration ───
-ASR_MODEL = "openai/whisper-base"
+ASR_MODEL = "large-v3-turbo"
 EMOTION_MODEL = "audeering/wav2vec2-large-robust-12-ft-emotion-msp-dim"
 TARGET_SR = 16000
 
 AROUSAL_HIGH = 0.55
 VALENCE_NEG  = 0.45
 AROUSAL_LOW  = 0.40
+
+# faster-whisper uses CTranslate2 which has its own CUDA context —
+# ZeroGPU only patches PyTorch, so we run ASR on CPU with int8
+# (CTranslate2's int8 CPU kernels are highly optimized and still fast).
+ASR_DEVICE = "cpu"
+ASR_COMPUTE_TYPE = "int8"
+BEAM_SIZE = 5
 
 # ─── Emotion Model Definition ───
 class RegressionHead(nn.Module):
@@ -51,10 +59,10 @@ class EmotionModel(Wav2Vec2PreTrainedModel):
         logits = self.classifier(hidden_states)
         return hidden_states, logits
 
-# ─── Load Models (CPU Memory) ───
-# ZeroGPU will automatically move them to GPU during execution
-print("Loading ASR model...")
-asr_pipe = hf_pipeline("automatic-speech-recognition", model=ASR_MODEL)
+# ─── Load Models ───
+print(f"Loading faster-whisper {ASR_MODEL} on {ASR_DEVICE} ({ASR_COMPUTE_TYPE})...")
+asr_model = WhisperModel(ASR_MODEL, device=ASR_DEVICE, compute_type=ASR_COMPUTE_TYPE)
+print("ASR model loaded.")
 
 print("Loading Emotion model...")
 emotion_feature_extractor = Wav2Vec2FeatureExtractor.from_pretrained(EMOTION_MODEL)
@@ -69,6 +77,18 @@ def map_stress_label(arousal: float, valence: float) -> str:
         return "Tired"
     return "Calm"
 
+def run_asr(audio_array, sr=16000):
+    """Run faster-whisper (large-v3-turbo) on a numpy waveform."""
+    segments, info = asr_model.transcribe(
+        audio_array,
+        language="en",
+        beam_size=BEAM_SIZE,
+        vad_filter=True,
+        vad_parameters=dict(min_silence_duration_ms=500),
+    )
+    text = "".join(segment.text for segment in segments).strip()
+    return text
+
 # ─── The ZeroGPU Function ───
 @spaces.GPU
 def analyze_audio_api(audio_filepath: str, clip_id: str = "", driver: str = "") -> str:
@@ -80,29 +100,25 @@ def analyze_audio_api(audio_filepath: str, clip_id: str = "", driver: str = "") 
         waveform, sr = librosa.load(audio_filepath, sr=TARGET_SR, mono=True)
     except Exception as e:
         return json.dumps({"error": f"Failed to load audio: {str(e)}"})
-    
+
     if len(waveform) == 0:
         return json.dumps({"error": "Empty audio file"})
 
-    # 1. ASR
-    # With pipeline, if device is available on GPU, it should ideally use it.
-    # We can explicitly pass device="cuda" but ZeroGPU handles the patch.
-    asr_res = asr_pipe({"raw": waveform, "sampling_rate": TARGET_SR}, return_timestamps=True)
-    transcript = asr_res.get("text", "").strip()
+    # 1. ASR (runs on CPU via CTranslate2 — independent of ZeroGPU)
+    transcript = run_asr(waveform, sr=TARGET_SR)
 
-    # 2. Emotion
+    # 2. Emotion (runs on ZeroGPU via PyTorch)
     inputs = emotion_feature_extractor(
         waveform, sampling_rate=TARGET_SR,
         return_tensors="pt", padding=True,
     )
-    # Move inputs to CUDA if available (ZeroGPU provides cuda)
     device = "cuda" if torch.cuda.is_available() else "cpu"
     inputs = {k: v.to(device) for k, v in inputs.items()}
     emotion_model_device = emotion_model.to(device)
 
     with torch.no_grad():
         outputs = emotion_model_device(**inputs)
-    
+
     if hasattr(outputs, 'logits'):
         preds = outputs.logits.cpu().numpy()[0]
     elif isinstance(outputs, dict) and 'logits' in outputs:
@@ -121,15 +137,12 @@ def analyze_audio_api(audio_filepath: str, clip_id: str = "", driver: str = "") 
         "dominance": round(dominance, 4),
         "valence": round(valence, 4),
         "stress_label": stress_label,
-        "confidence_note": "No speech detected" if not transcript else None,
+        "confidence_note": "No speech detected — stress label based on audio signal only." if not transcript else None,
     }
     return json.dumps(result)
 
 
 # ─── Gradio Interface ───
-# We define a simple interface just to expose the API endpoint.
-# The UI itself is a basic file uploader for debugging.
-
 demo = gr.Interface(
     fn=analyze_audio_api,
     inputs=[
@@ -139,7 +152,7 @@ demo = gr.Interface(
     ],
     outputs=gr.JSON(label="Analysis Result"),
     title="Silent Co-Driver API (ZeroGPU)",
-    description="This space exposes a fast API for the Silent Co-Driver dashboard. Use `/api/predict` via gradio_client."
+    description="F1 team-radio analysis: faster-whisper large-v3-turbo STT + Wav2Vec2 emotion/stress detection. Use /api/predict via gradio_client."
 )
 
 if __name__ == "__main__":
