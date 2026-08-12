@@ -33,10 +33,12 @@ import requests
 import soundfile as sf
 import streamlit as st
 from dotenv import load_dotenv
+from pathlib import Path
 import plotly.graph_objects as go
 
 # Load environment variables from .env file
-load_dotenv()
+env_path = Path(__file__).parent.parent.parent / '.env'
+load_dotenv(dotenv_path=env_path, override=True)
 
 # ─── Page Config ────────────────────────────────────────────────
 st.set_page_config(
@@ -534,14 +536,8 @@ with st.sidebar:
     )
     backend_url = backend_url.rstrip("/")
 
-    hf_token = st.text_input(
-        "HF Token (for private spaces)",
-        value=os.getenv("HF_TOKEN", ""),
-        type="password",
-        help="Required only if your HF Space is private. You can also set HF_TOKEN in a .env file.",
-        label_visibility="collapsed",
-        placeholder="hf_... (optional, for private spaces)",
-    )
+    # Load token purely from .env file (removed from UI)
+    hf_token = os.getenv("HF_TOKEN", "")
     if not hf_token:
         hf_token = None
 
