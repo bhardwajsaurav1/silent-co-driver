@@ -21,5 +21,9 @@ data/manifests/*
 # HF datasets cache if ever pointed locally
 .hf_cache/
 
+# Ignore massive datasets and extracted clips
+data/
+datasets/
+
 # OS
 .DS_Store

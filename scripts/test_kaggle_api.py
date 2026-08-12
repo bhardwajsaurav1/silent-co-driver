@@ -26,7 +26,8 @@ import requests
 
 def health_check(base_url: str) -> bool:
     try:
-        r = requests.get(f"{base_url}/health", timeout=10)
+        headers = {"ngrok-skip-browser-warning": "true"}
+        r = requests.get(f"{base_url}/health", headers=headers, timeout=10)
         r.raise_for_status()
         data = r.json()
         print(f"  Health check:  {data}")
@@ -43,7 +44,8 @@ def analyze(base_url: str, audio_path: str) -> dict:
         data = {"clip_id": "test-clip", "driver": "TEST"}
         print(f"  POST {url}  (file={audio_path})")
         t0 = time.perf_counter()
-        r = requests.post(url, files=files, data=data, timeout=120)
+        headers = {"ngrok-skip-browser-warning": "true"}
+        r = requests.post(url, headers=headers, files=files, data=data, timeout=120)
         elapsed = time.perf_counter() - t0
     r.raise_for_status()
     result = r.json()
