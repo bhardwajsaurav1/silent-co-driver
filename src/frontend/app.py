@@ -329,9 +329,12 @@ def audio_array_to_wav_bytes(arr: np.ndarray, sr: int) -> bytes:
     return buf.read()
 
 
+DEFAULT_HF_SPACE = os.getenv("HF_SPACE", "vr3g/Silent-Co-driver")
+
+
 def _normalize_hf_url(url: str) -> str:
     if not url:
-        return "Navneet17/silent-co-driver"
+        return DEFAULT_HF_SPACE
     url = url.strip().rstrip("/")
     if "huggingface.co/spaces/" in url:
         return url.split("huggingface.co/spaces/")[-1]
@@ -344,14 +347,14 @@ def _is_ngrok_or_local(url: str) -> bool:
 
 def check_backend_health(base_url: str, hf_token: str | None = None) -> bool:
     try:
-        url = base_url or "Navneet17/silent-co-driver"
+        url = base_url or DEFAULT_HF_SPACE
         if _is_ngrok_or_local(url):
             r = requests.get(f"{url}/health",
                              headers={"ngrok-skip-browser-warning": "true"}, timeout=8)
             return r.status_code == 200
         else:
             from gradio_client import Client
-            Client(_normalize_hf_url(url), hf_token=hf_token)
+            Client(_normalize_hf_url(url), token=hf_token)
             return True
     except Exception:
         return False
@@ -360,7 +363,7 @@ def check_backend_health(base_url: str, hf_token: str | None = None) -> bool:
 def send_audio_for_analysis(base_url: str, audio_bytes: bytes,
                              clip_id: str = "", driver: str = "",
                              hf_token: str | None = None) -> dict:
-    url = base_url or "Navneet17/silent-co-driver"
+    url = base_url or DEFAULT_HF_SPACE
     if _is_ngrok_or_local(url):
         r = requests.post(
             f"{url}/analyze",
@@ -379,7 +382,7 @@ def send_audio_for_analysis(base_url: str, audio_bytes: bytes,
             with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
                 f.write(audio_bytes)
                 tmp = f.name
-            client = Client(hf_id, hf_token=hf_token)
+            client = Client(hf_id, token=hf_token)
             info = client.view_api(return_format="dict")
             named = info.get("named_endpoints", {})
             unnamed = info.get("unnamed_endpoints", {})
@@ -410,7 +413,7 @@ DEMO_ANALYSIS = {
 
 # ─── Session state init ─────────────────────────────────────────
 defaults = {
-    "backend_url": "Navneet17/silent-co-driver",
+    "backend_url": DEFAULT_HF_SPACE,
     "analysis_result": DEMO_ANALYSIS,
     "dataset_clip_idx": None,
     "error_msg": None,
