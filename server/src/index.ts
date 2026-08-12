@@ -13,7 +13,7 @@ dotenv.config({ path: path.resolve(__dirname, "../../.env") });
 const app = express();
 const PORT = 8001;
 
-const HF_SPACE = "BhavyaBatra/Silent-Co-Driver";
+const HF_SPACE = process.env.HF_SPACE || "vr3g/Silent-Co-driver";
 const HF_TOKEN = process.env.HF_TOKEN;
 
 const upload = multer({
@@ -102,7 +102,7 @@ app.post(
        * expected by Gradio.
        */
       const audioFile = new File(
-        [req.file.buffer],
+        [new Uint8Array(req.file.buffer)],
         req.file.originalname,
         {
           type: req.file.mimetype || "audio/mpeg",

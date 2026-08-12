@@ -1,11 +1,11 @@
 import type { StressLabel } from '@/types/api';
 
 interface MoodCardProps {
-  stressLabel: StressLabel;
+  stressLabel?: StressLabel | null;
 }
 
 const MOOD_CONFIG: Record<
-  StressLabel,
+  string,
   { accent: string; text: string; ring: string; bg: string; dot: string; glow: string }
 > = {
   STRESSED: {
@@ -32,10 +32,19 @@ const MOOD_CONFIG: Record<
     dot: 'bg-emerald-500',
     glow: 'shadow-[0_0_24px_-6px_rgba(16,185,129,0.4)]',
   },
+  UNKNOWN: {
+    accent: 'border-carbon-700',
+    text: 'text-carbon-500',
+    ring: '',
+    bg: 'bg-carbon-900/30',
+    dot: 'bg-carbon-600',
+    glow: '',
+  },
 };
 
 export default function MoodCard({ stressLabel }: MoodCardProps) {
-  const cfg = MOOD_CONFIG[stressLabel];
+  const key = stressLabel && MOOD_CONFIG[stressLabel] ? stressLabel : 'UNKNOWN';
+  const cfg = MOOD_CONFIG[key];
 
   return (
     <div
@@ -46,10 +55,10 @@ export default function MoodCard({ stressLabel }: MoodCardProps) {
         DETECTED MOOD
       </span>
       <span
-        key={stressLabel}
+        key={key}
         className={`animate-fade-in font-mono text-3xl font-bold tracking-[0.12em] sm:text-4xl ${cfg.text}`}
       >
-        {stressLabel}
+        {key === 'UNKNOWN' ? '—' : key}
       </span>
     </div>
   );

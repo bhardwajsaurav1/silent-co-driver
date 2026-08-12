@@ -63,6 +63,24 @@ export default function AudioPlayer({ src, filename }: AudioPlayerProps) {
     }
   }, [volume, muted]);
 
+  const isDummyAudio = !src || src.startsWith('data:audio/wav;base64');
+
+  if (isDummyAudio) {
+    return (
+      <div className="flex flex-col items-center justify-center rounded-md border border-dashed border-carbon-700 bg-carbon-900/40 p-5 text-center">
+        <VolumeX className="mb-1.5 h-5 w-5 text-carbon-500" />
+        <p className="font-mono text-xs font-semibold text-carbon-300">
+          {filename ? `${filename} (DATASET METADATA CLIP)` : 'NO AUDIO FILE LOADED'}
+        </p>
+        <p className="mt-1 font-mono text-[10px] text-carbon-500">
+          {filename
+            ? 'Clip metadata selected. Click ANALYZE RADIO to run backend inference, or switch to Upload Audio to play your own .wav/.mp3 file.'
+            : 'Upload a .wav or .mp3 file below to preview audio.'}
+        </p>
+      </div>
+    );
+  }
+
   const togglePlay = () => {
     const audio = audioRef.current;
     if (!audio || !src) return;

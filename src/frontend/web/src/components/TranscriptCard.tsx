@@ -32,7 +32,9 @@ export default function TranscriptCard({
       <div className="relative rounded-md border border-carbon-700 bg-carbon-800/40 p-4">
         <Quote className="absolute right-3 top-3 h-6 w-6 text-carbon-700" />
         {empty ? (
-          <p className="py-2 text-center text-sm italic text-carbon-400">No speech detected.</p>
+          <p className="py-2 text-center text-sm italic text-carbon-400">
+            No analysis response yet. Click ANALYZE RADIO to generate transcript & mood.
+          </p>
         ) : (
           <p className="pr-8 text-balance text-base leading-relaxed text-carbon-100 sm:text-lg">
             {transcript}

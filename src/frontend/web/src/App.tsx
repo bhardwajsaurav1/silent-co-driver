@@ -45,15 +45,27 @@ function getLapNumber(filename: string): number | null {
   return match ? Number(match[1]) : null;
 }
 
+function detectDriverFromFilename(filename: string): DriverInfo | null {
+  if (!filename) return null;
+  const lower = filename.toLowerCase();
+  for (const driver of AVAILABLE_DRIVERS) {
+    const lastName = driver.name.toLowerCase().split(' ').pop() || '';
+    if (lower.includes(driver.code.toLowerCase()) || (lastName && lower.includes(lastName))) {
+      return driver;
+    }
+  }
+  return null;
+}
+
 function App() {
   const [backendStatus, setBackendStatus] = useState<BackendStatus>('checking');
   const [inputMode, setInputMode] = useState<'upload' | 'mikcil'>('upload');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [selectedMikCilClip, setSelectedMikCilClip] = useState<MikCilClip>(MIKCIL_DATASET_CLIPS[0]);
-  const [audioSrc, setAudioSrc] = useState<string | null>(DEMO_AUDIO_URL);
-  const [audioFilename, setAudioFilename] = useState<string>(DEMO_FILENAME);
+  const [audioSrc, setAudioSrc] = useState<string | null>(null);
+  const [audioFilename, setAudioFilename] = useState<string>('');
   const [analysisState, setAnalysisState] = useState<AnalysisState>('idle');
-  const [result, setResult] = useState<AnalysisResult>(DEMO_ANALYSIS);
+  const [result, setResult] = useState<AnalysisResult | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [rawResponse, setRawResponse] = useState<object | null>(null);
   const [selectedDriverCode, setSelectedDriverCode] = useState<string>(DEMO_DRIVER.code);
@@ -72,12 +84,17 @@ function App() {
   const isLiveResult = result ? !result.isDemo : false;
 
   const activeDriverInfo = useMemo(() => {
-    if (inputMode === 'mikcil' && selectedMikCilClip) {
-      return selectedMikCilClip.driverInfo;
+    if (inputMode === 'mikcil') {
+      return selectedMikCilClip ? selectedMikCilClip.driverInfo : null;
     }
-    const found = AVAILABLE_DRIVERS.find((d) => d.code === selectedDriverCode);
-    return found || DEMO_DRIVER;
-  }, [inputMode, selectedMikCilClip, selectedDriverCode]);
+    if (selectedFile) {
+      const detected = detectDriverFromFilename(selectedFile.name);
+      if (detected) return detected;
+      const found = AVAILABLE_DRIVERS.find((d) => d.code === selectedDriverCode);
+      return found || DEMO_DRIVER;
+    }
+    return null;
+  }, [inputMode, selectedMikCilClip, selectedFile, selectedDriverCode]);
 
   const lapSeries = DEMO_DRIVER_LAP_SERIES[selectedDriverCode];
   const lapSourceLabel = lapSeries
@@ -92,7 +109,7 @@ function App() {
     const shouldAttachRadioEvent =
       radioEventLap !== null && result !== null;
 
-    if (!shouldAttachRadioEvent) return base;
+    if (!shouldAttachRadioEvent || !result) return base;
 
     return base.map((point) =>
       point.lap === radioEventLap
@@ -111,24 +128,22 @@ function App() {
     (mode: 'upload' | 'mikcil') => {
       setInputMode(mode);
       setErrorMsg(null);
+      setResult(null);
       if (mode === 'upload') {
         if (selectedFile) {
           setAudioSrc(URL.createObjectURL(selectedFile));
           setAudioFilename(selectedFile.name);
         } else {
-          setAudioSrc(DEMO_AUDIO_URL);
-          setAudioFilename(DEMO_FILENAME);
+          setAudioSrc(null);
+          setAudioFilename('');
         }
       } else {
         setAudioSrc(selectedMikCilClip.audioUrl);
         setAudioFilename(selectedMikCilClip.filename);
         setSelectedDriverCode(selectedMikCilClip.driverInfo.code);
-        if (result.isDemo) {
-          setResult(selectedMikCilClip.sampleAnalysis);
-        }
       }
     },
-    [selectedFile, selectedMikCilClip, result?.isDemo],
+    [selectedFile, selectedMikCilClip],
   );
 
   const handleSelectMikCilClip = useCallback(
@@ -138,22 +153,21 @@ function App() {
       setAudioFilename(clip.filename);
       setSelectedDriverCode(clip.driverInfo.code);
       setErrorMsg(null);
-      if (result.isDemo) {
-        setResult(clip.sampleAnalysis);
-      }
+      setResult(null);
     },
-    [result?.isDemo],
+    [],
   );
 
   const handleFileSelect = useCallback((file: File | null) => {
     setSelectedFile(file);
     setErrorMsg(null);
+    setResult(null);
     if (file) {
       setAudioSrc(URL.createObjectURL(file));
       setAudioFilename(file.name);
     } else {
-      setAudioSrc(DEMO_AUDIO_URL);
-      setAudioFilename(DEMO_FILENAME);
+      setAudioSrc(null);
+      setAudioFilename('');
     }
   }, []);
 
@@ -165,20 +179,8 @@ function App() {
     if (inputMode === 'upload') {
       fileToAnalyze = selectedFile;
       if (!fileToAnalyze) {
-        if (!audioSrc) {
-          setErrorMsg('Please upload a valid audio file.');
-          return;
-        }
-        try {
-          const fetchRes = await fetch(audioSrc);
-          const blob = await fetchRes.blob();
-          fileToAnalyze = new File([blob], audioFilename || 'clip.wav', {
-            type: blob.type || 'audio/wav',
-          });
-        } catch {
-          setErrorMsg('Unable to process the selected audio clip.');
-          return;
-        }
+        setErrorMsg('Please upload a .wav or .mp3 audio file to analyze.');
+        return;
       }
     } else {
       clipIdToUse = selectedMikCilClip.id;
@@ -215,7 +217,7 @@ function App() {
     } catch (err) {
       const msg =
         err instanceof TypeError
-          ? 'Analysis service unavailable — reference dataset result active.'
+          ? 'Analysis service unavailable — showing sample reference result.'
           : err instanceof Error
             ? err.message
             : 'Unable to analyze this clip. Please try again.';
@@ -260,7 +262,7 @@ function App() {
             <span className="text-xs text-carbon-300">
               {backendStatus === 'disconnected'
                 ? 'Backend offline — showing illustrative sample data.'
-                : 'Showing illustrative sample data. Upload audio and click ANALYZE RADIO for live inference.'}
+                : 'Upload audio or select a dataset clip and click ANALYZE RADIO for live inference.'}
             </span>
           </div>
         )}
@@ -343,14 +345,14 @@ function App() {
           {/* RIGHT: Stacked DETECTED MOOD + EMOTION METRICS */}
           <div className="space-y-4">
             <SectionCard title="DETECTED MOOD" icon={<HeartPulse className="h-4 w-4" />}>
-              <MoodCard stressLabel={result.stress_label} />
+              <MoodCard stressLabel={result?.stress_label ?? null} />
             </SectionCard>
 
             <SectionCard title="EMOTION METRICS" icon={<Gauge className="h-4 w-4" />}>
               <EmotionMetrics
-                arousal={result.arousal}
-                valence={result.valence}
-                dominance={result.dominance}
+                arousal={result?.arousal ?? 0}
+                valence={result?.valence ?? 0}
+                dominance={result?.dominance ?? 0}
               />
             </SectionCard>
           </div>
@@ -360,10 +362,10 @@ function App() {
         <div className="mt-4">
           <SectionCard title="DRIVER RADIO TRANSCRIPT" icon={<FileText className="h-4 w-4" />}>
             <TranscriptCard
-              transcript={result.transcript}
-              confidenceNote={result.confidence_note}
-              driverCode={activeDriverInfo.code}
-              clipId={result.clip_id}
+              transcript={result?.transcript ?? ''}
+              confidenceNote={result?.confidence_note}
+              driverCode={activeDriverInfo?.code}
+              clipId={result?.clip_id}
             />
           </SectionCard>
         </div>
