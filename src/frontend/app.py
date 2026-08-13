@@ -421,7 +421,12 @@ DEMO_ANALYSIS = {
     "arousal": 0.740,
     "valence": 0.280,
     "dominance": 0.610,
+    "acoustic_stress_label": "STRESSED",
     "stress_label": "STRESSED",
+    "stress_label_source": "text",
+    "stress_label_confidence": "high",
+    "text_emotion": "angry",
+    "text_emotion_topk": [{"label": "angry", "similarity": 0.85}],
     "confidence_note": None,
     "isDemo": True,
 }
@@ -650,6 +655,17 @@ with col_mood:
             DETECTED MOOD
           </span>
           <span class="scd-mood-value scd-mood-val-{mood_css}">{mood}</span>
+        </div>
+        
+        <div style="margin-top: 16px; padding: 12px; background: rgba(0,0,0,0.2); border-radius: 6px; border: 1px solid var(--carbon-700);">
+          <div style="display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--carbon-400); margin-bottom: 6px;">
+            <span>LABEL SOURCE</span>
+            <span style="color: var(--carbon-200);">{str(result.get("stress_label_source", "acoustic")).upper()}</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--carbon-400);">
+            <span>TEXT EMOTION</span>
+            <span style="color: var(--carbon-200);">{str(result.get("text_emotion", "N/A")).upper()}</span>
+          </div>
         </div>
       </div>
     </div>
