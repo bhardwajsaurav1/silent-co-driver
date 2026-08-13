@@ -345,25 +345,23 @@ def _is_ngrok_or_local(url: str) -> bool:
     return any(k in url for k in ("ngrok", "localhost", "127.0.0.1"))
 
 
-def check_backend_health(base_url: str, hf_token: str | None = None) -> bool:
+def check_backend_health(url: str, hf_token: str | None = None) -> bool:
     try:
-        url = base_url or DEFAULT_HF_SPACE
+        if not url: return False
         if _is_ngrok_or_local(url):
             r = requests.get(f"{url}/health",
                              headers={"ngrok-skip-browser-warning": "true"}, timeout=8)
             return r.status_code == 200
         else:
             from gradio_client import Client
-            Client(_normalize_hf_url(url), token=hf_token)
+            Client(_normalize_hf_url(url), hf_token=hf_token)
             return True
     except Exception:
         return False
 
 
-def send_audio_for_analysis(base_url: str, audio_bytes: bytes,
-                             clip_id: str = "", driver: str = "",
-                             hf_token: str | None = None) -> dict:
-    url = base_url or DEFAULT_HF_SPACE
+def _send_to_url(url: str, audio_bytes: bytes, clip_id: str, driver: str, hf_token: str | None) -> dict:
+    if not url: raise ValueError("URL is empty")
     if _is_ngrok_or_local(url):
         r = requests.post(
             f"{url}/analyze",
@@ -382,7 +380,7 @@ def send_audio_for_analysis(base_url: str, audio_bytes: bytes,
             with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
                 f.write(audio_bytes)
                 tmp = f.name
-            client = Client(hf_id, token=hf_token)
+            client = Client(hf_id, hf_token=hf_token)
             info = client.view_api(return_format="dict")
             named = info.get("named_endpoints", {})
             unnamed = info.get("unnamed_endpoints", {})
@@ -394,6 +392,24 @@ def send_audio_for_analysis(base_url: str, audio_bytes: bytes,
         finally:
             if tmp and os.path.exists(tmp):
                 os.remove(tmp)
+
+def send_audio_for_analysis(hf_url: str, ngrok_url: str, audio_bytes: bytes,
+                             clip_id: str = "", driver: str = "",
+                             hf_token: str | None = None) -> dict:
+    error_msg = ""
+    if hf_url:
+        try:
+            return _send_to_url(hf_url, audio_bytes, clip_id, driver, hf_token)
+        except Exception as e:
+            error_msg += f"HF Error: {e}. "
+    
+    if ngrok_url:
+        try:
+            return _send_to_url(ngrok_url, audio_bytes, clip_id, driver, hf_token)
+        except Exception as e:
+            error_msg += f"Ngrok Error: {e}. "
+            
+    raise RuntimeError(f"Both backends failed. {error_msg}")
 
 
 # ─── Default demo data ──────────────────────────────────────────
@@ -413,11 +429,13 @@ DEMO_ANALYSIS = {
 
 # ─── Session state init ─────────────────────────────────────────
 defaults = {
-    "backend_url": DEFAULT_HF_SPACE,
+    "hf_backend_url": DEFAULT_HF_SPACE,
+    "ngrok_backend_url": "https://professed-unsworn-musky.ngrok-free.dev",
     "analysis_result": DEMO_ANALYSIS,
     "dataset_clip_idx": None,
     "error_msg": None,
-    "backend_status": "checking",
+    "hf_status": "checking",
+    "ngrok_status": "checking",
 }
 for k, v in defaults.items():
     if k not in st.session_state:
@@ -426,9 +444,12 @@ for k, v in defaults.items():
 hf_token = os.getenv("HF_TOKEN") or None
 
 # Auto-ping backend once per session
-if st.session_state.backend_status == "checking":
-    ok = check_backend_health(st.session_state.backend_url, hf_token)
-    st.session_state.backend_status = "connected" if ok else "disconnected"
+if st.session_state.hf_status == "checking":
+    ok_hf = check_backend_health(st.session_state.hf_backend_url, hf_token)
+    st.session_state.hf_status = "connected" if ok_hf else "disconnected"
+if st.session_state.ngrok_status == "checking":
+    ok_ngrok = check_backend_health(st.session_state.ngrok_backend_url, hf_token)
+    st.session_state.ngrok_status = "connected" if ok_ngrok else "disconnected"
 
 
 # ─── Resolve active clip ────────────────────────────────────────
@@ -467,16 +488,19 @@ is_demo = st.session_state.analysis_result.get("isDemo", True)
 # ═══════════════════════════════════════════════════════════════
 
 # ── Header ──────────────────────────────────────────────────────
-status = st.session_state.backend_status
+any_checking = st.session_state.hf_status == "checking" or st.session_state.ngrok_status == "checking"
+any_connected = st.session_state.hf_status == "connected" or st.session_state.ngrok_status == "connected"
+status = "checking" if any_checking and not any_connected else "connected" if any_connected else "disconnected"
+
 dot_cls = (
     "scd-dot-amber" if status == "checking"
     else "scd-dot-green" if status == "connected"
     else "scd-dot-red"
 )
 status_text = (
-    "CHECKING BACKEND\u2026" if status == "checking"
+    "CHECKING BACKENDS\u2026" if status == "checking"
     else "BACKEND CONNECTED" if status == "connected"
-    else "BACKEND OFFLINE \u2014 DEMO MODE"
+    else "BACKENDS OFFLINE \u2014 DEMO MODE"
 )
 
 st.markdown(f"""
@@ -581,13 +605,15 @@ with col_audio:
         with st.spinner("Analyzing radio clip\u2026"):
             try:
                 res = send_audio_for_analysis(
-                    st.session_state.backend_url, active_audio,
+                    st.session_state.hf_backend_url, st.session_state.ngrok_backend_url, active_audio,
                     clip_id=active_clip_id, driver=drv["code"], hf_token=hf_token
                 )
                 res["isDemo"] = False
                 st.session_state.analysis_result = res
                 st.session_state.error_msg = None
-                st.session_state.backend_status = "connected"
+                # Mark at least one as connected if it succeeded
+                if st.session_state.hf_status != "connected" and st.session_state.ngrok_status != "connected":
+                    st.session_state.ngrok_status = "connected"
                 st.rerun()
             except Exception as e:
                 st.session_state.error_msg = str(e)
@@ -780,25 +806,36 @@ with col_laps:
 
 # ── ADVANCED / DEVELOPER ─────────────────────────────────────────
 with st.expander(">_ ADVANCED / DEVELOPER"):
-    st.markdown("<p style='font-family:JetBrains Mono,monospace;font-size:10px;letter-spacing:0.16em;color:var(--carbon-500);margin-bottom:4px;'>BACKEND URL</p>", unsafe_allow_html=True)
-    st.text_input("Backend URL", key="backend_url", label_visibility="collapsed")
+    st.markdown("<p style='font-family:JetBrains Mono,monospace;font-size:10px;letter-spacing:0.16em;color:var(--carbon-500);margin-bottom:4px;'>HUGGING FACE URL (PRIMARY)</p>", unsafe_allow_html=True)
+    st.text_input("HF Backend URL", key="hf_backend_url", label_visibility="collapsed")
+
+    st.markdown("<p style='font-family:JetBrains Mono,monospace;font-size:10px;letter-spacing:0.16em;color:var(--carbon-500);margin:12px 0 4px;'>NGROK URL (BACKUP)</p>", unsafe_allow_html=True)
+    st.text_input("Ngrok Backup URL", key="ngrok_backend_url", label_visibility="collapsed")
 
     st.markdown("<p style='font-family:JetBrains Mono,monospace;font-size:10px;letter-spacing:0.16em;color:var(--carbon-500);margin:12px 0 4px;'>CONNECTION CHECK</p>", unsafe_allow_html=True)
-    c1, c2, c3 = st.columns([1.2, 0.8, 4])
-    with c1:
-        check_clicked = st.button("&#x1F504; CHECK CONNECTION", use_container_width=True)
-    if check_clicked:
-        with st.spinner("Checking\u2026"):
-            ok = check_backend_health(st.session_state.backend_url, hf_token)
-        st.session_state.backend_status = "connected" if ok else "disconnected"
-        st.rerun()
-    with c2:
-        if st.session_state.backend_status == "connected":
-            st.markdown("<span style='color:#34d399;font-family:JetBrains Mono,monospace;font-size:11px;'>&#x2713; ONLINE</span>", unsafe_allow_html=True)
+    
+    col_hf, col_ngrok = st.columns(2)
+    with col_hf:
+        if st.button("&#x1F504; CHECK HF", use_container_width=True):
+            with st.spinner("Checking HF..."):
+                ok = check_backend_health(st.session_state.hf_backend_url, hf_token)
+                st.session_state.hf_status = "connected" if ok else "disconnected"
+                st.rerun()
+        if st.session_state.hf_status == "connected":
+            st.markdown("<span style='color:#34d399;font-family:JetBrains Mono,monospace;font-size:11px;'>&#x2713; HF ONLINE</span>", unsafe_allow_html=True)
         else:
-            st.markdown("<span style='color:#ff5b5b;font-family:JetBrains Mono,monospace;font-size:11px;'>&#x2715; OFFLINE</span>", unsafe_allow_html=True)
-    with c3:
-        st.markdown(f"<span style='color:var(--carbon-500);font-family:JetBrains Mono,monospace;font-size:10px;'>Current: {st.session_state.backend_status}</span>", unsafe_allow_html=True)
+            st.markdown("<span style='color:#ff5b5b;font-family:JetBrains Mono,monospace;font-size:11px;'>&#x2715; HF OFFLINE</span>", unsafe_allow_html=True)
+
+    with col_ngrok:
+        if st.button("&#x1F504; CHECK NGROK", use_container_width=True):
+            with st.spinner("Checking Ngrok..."):
+                ok = check_backend_health(st.session_state.ngrok_backend_url, hf_token)
+                st.session_state.ngrok_status = "connected" if ok else "disconnected"
+                st.rerun()
+        if st.session_state.ngrok_status == "connected":
+            st.markdown("<span style='color:#34d399;font-family:JetBrains Mono,monospace;font-size:11px;'>&#x2713; NGROK ONLINE</span>", unsafe_allow_html=True)
+        else:
+            st.markdown("<span style='color:#ff5b5b;font-family:JetBrains Mono,monospace;font-size:11px;'>&#x2715; NGROK OFFLINE</span>", unsafe_allow_html=True)
 
     st.markdown("<p style='font-family:JetBrains Mono,monospace;font-size:10px;letter-spacing:0.16em;color:var(--carbon-500);margin:12px 0 4px;'>RAW API RESPONSE</p>", unsafe_allow_html=True)
     if result.get("isDemo"):
